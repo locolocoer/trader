@@ -1,23 +1,18 @@
-import { useEffect, useRef, useState, type FormEvent, type JSX } from "react";
-import { useTraderApi } from "../context";
-import { useCashAccount } from "../hooks";
+import { useState, type FormEvent, type JSX } from "react";
+import { FUND_ALLOCATION_META } from "@trader/shared/contracts/fund";
+import type { CashAccount } from "@trader/shared/contracts/cash";
 import { formatDateTime, formatMoney } from "../format";
-import { PageHeader } from "../shell";
+import { useTraderApi } from "../context";
 
-export function CashPage(): JSX.Element {
+export function CashAccountPanel({ account, onChanged }: {
+  account: CashAccount;
+  onChanged: (account: CashAccount) => void;
+}): JSX.Element {
   const api = useTraderApi();
-  const { account, setAccount, loading, error } = useCashAccount(api);
-  const [balanceInput, setBalanceInput] = useState("");
+  const [balanceInput, setBalanceInput] = useState(String(account.balance));
   const [saving, setSaving] = useState(false);
   const [fieldError, setFieldError] = useState("");
   const [notice, setNotice] = useState("");
-  const prefilled = useRef(false);
-
-  useEffect(() => {
-    if (!account || prefilled.current) return;
-    prefilled.current = true;
-    setBalanceInput(String(account.balance));
-  }, [account]);
 
   const submit = async (event: FormEvent): Promise<void> => {
     event.preventDefault();
@@ -33,7 +28,7 @@ export function CashPage(): JSX.Element {
     setNotice("");
     try {
       const next = await api.calibrateCashAccount({ balance: value });
-      setAccount(next);
+      onChanged(next);
       setBalanceInput(String(next.balance));
       setNotice("现金余额已校准");
     } catch (cause) {
@@ -43,36 +38,20 @@ export function CashPage(): JSX.Element {
     }
   };
 
-  const header = (
-    <PageHeader
-      eyebrow="CASH"
-      title="现金账户"
-      subtitle="用于定投扣款的现金余额。定投执行时自动减少，撤销或重置定投后自动退回；只提供定期校准，不逐笔登记现金流水。"
-    />
-  );
-
-  if (loading && !account) {
-    return <div className="page">{header}<div className="panel loading-panel"><span className="spinner" aria-hidden="true" />正在读取现金账户…</div></div>;
-  }
-  if (error && !account) {
-    return (
-      <div className="page">
-        {header}
-        <div className="panel empty-panel"><div className="error-note">现金账户加载失败：{error}</div></div>
-      </div>
-    );
-  }
-  if (!account) return <div className="page">{header}</div>;
-
   return (
-    <div className="page">
-      {header}
-      {error && <div className="notice-banner error" role="alert"><span>现金账户刷新失败：{error}</span></div>}
-      <div className="two-col">
-        <section className="panel cash-balance-panel">
-          <div className="panel-head">
-            <div><h3>可用现金</h3><span className="muted">定投计划自动扣款</span></div>
+    <div className="cash-detail">
+      <div className="detail-head">
+        <div className="detail-identity">
+          <span className="detail-dot" style={{ background: FUND_ALLOCATION_META.cash.color }} />
+          <div>
+            <h2>现金账户</h2>
+            <span>用于定投扣款 · 只做定期校准</span>
           </div>
+        </div>
+      </div>
+
+      <div className="cash-detail-grid">
+        <section className="cash-detail-section">
           <div className="cash-balance-value">
             <span>当前余额</span>
             <strong className={account.balance < 0 ? "is-negative" : ""}>{formatMoney(account.balance)}</strong>
@@ -85,10 +64,9 @@ export function CashPage(): JSX.Element {
           {account.balance < 0 && <div className="notice-banner error" role="alert"><span>当前余额为负，请按实际可用现金校准。</span></div>}
         </section>
 
-        <section className="panel">
-          <div className="panel-head">
-            <div><h3>校准余额</h3><span className="muted">只更新现金余额，不改动基金和定投历史</span></div>
-          </div>
+        <section className="cash-detail-section">
+          <h3>校准余额</h3>
+          <p className="field-hint">只更新余额，不改动基金、定投计划或历史交易。</p>
           <form className="cash-calibrate-form" onSubmit={(event) => void submit(event)} noValidate>
             <div className="field">
               <label htmlFor="cash-calibrate-balance">实际可用现金</label>
@@ -105,9 +83,10 @@ export function CashPage(): JSX.Element {
             <button type="submit" className="btn primary" disabled={saving}>{saving ? "保存中…" : "校准余额"}</button>
             {notice && <div className="ok-note" role="status">{notice}</div>}
           </form>
-          <p className="field-hint">这里不登记逐笔现金流水，也不要求把现金变动与基金定投做匹配。定投扣款由系统自动处理，定期校准实际余额即可。</p>
         </section>
       </div>
+
+      <p className="field-hint">这里不登记逐笔现金流水，也不要求把现金变动与基金定投做匹配；定投扣款由系统自动处理。</p>
     </div>
   );
 }

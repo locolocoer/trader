@@ -22,11 +22,6 @@ const NAV: { key: AppPage; label: string; icon: JSX.Element }[] = [
     icon: <Icon><path d="M4 19V5" /><path d="M4 19h16" /><path d="M7 15h.01M11 15h.01M15 15h.01M19 15h.01" /><path d="M7 11l3-3 3 2 5-6" /></Icon>,
   },
   {
-    key: "cash",
-    label: "现金账户",
-    icon: <Icon><rect x="3" y="6" width="18" height="13" rx="3" /><path d="M3 10h18" /><path d="M16 14h.01" /></Icon>,
-  },
-  {
     key: "market",
     label: "行情走势",
     icon: <Icon><path d="M4 20V4" /><path d="M4 20h16" /><path d="M8 15l3.5-4 3 2.5L19 8" /></Icon>,

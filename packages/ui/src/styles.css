@@ -389,8 +389,11 @@ input[type="checkbox"] { width: 16px; height: 16px; flex: 0 0 16px; }
 .chart-loading { padding: 52px 0; }
 
 /* Cash account */
-.cash-balance-panel { display: flex; flex-direction: column; gap: 14px; }
-.cash-balance-panel .panel-head { margin-bottom: 0; }
+.cash-detail { display: flex; flex-direction: column; gap: 16px; }
+.cash-detail-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+.cash-detail-section { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.cash-detail-section h3 { font-size: 14px; }
+.cash-detail-grid > .cash-detail-section:last-child { padding-left: 18px; border-left: 1px solid var(--border); }
 .cash-balance-value { display: flex; flex-direction: column; gap: 4px; }
 .cash-balance-value > span { color: var(--text-muted); font-size: 12px; }
 .cash-balance-value strong { font-size: 38px; line-height: 1.15; letter-spacing: -.03em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
@@ -400,6 +403,13 @@ input[type="checkbox"] { width: 16px; height: 16px; flex: 0 0 16px; }
 .cash-meta-grid strong { color: var(--text-secondary); font-size: 12.5px; font-weight: 500; font-variant-numeric: tabular-nums; }
 .cash-calibrate-form { display: flex; flex-direction: column; gap: 12px; }
 .cash-calibrate-form .btn { align-self: flex-start; }
+.tree-fund.cash-account-row { margin-bottom: 4px; border-color: var(--accent-border); background: var(--accent-soft); }
+.tree-fund.cash-account-row:hover { border-color: var(--accent-border-strong); background: var(--accent-soft-strong); }
+.tree-fund.cash-account-row.is-active { border-color: var(--accent-border-strong); background: var(--accent-soft-strong); }
+@media (max-width: 900px) {
+  .cash-detail-grid { grid-template-columns: minmax(0, 1fr); }
+  .cash-detail-grid > .cash-detail-section:last-child { padding-left: 0; padding-top: 14px; border-left: none; border-top: 1px solid var(--border); }
+}
 
 /* Settings */
 .appearance-panel { display: flex; flex-direction: column; gap: 2px; }

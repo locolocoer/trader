@@ -5,12 +5,13 @@ import {
 } from "@trader/shared/contracts/fund";
 import { describePlanFrequency } from "@trader/shared/fund";
 import { useTraderApi } from "../context";
-import { useFundDashboard } from "../hooks";
+import { useCashAccount, useFundDashboard } from "../hooks";
 import {
   formatDateTime, formatMoney, formatNumber, formatPercent, formatSignedMoney, formatWeight, toneClass,
 } from "../format";
 import { PageHeader } from "../shell";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { CashAccountPanel } from "../components/CashAccountPanel";
 import { FundFlowDrawer } from "../components/FundFlowDrawer";
 
 type DrawerState =
@@ -67,7 +68,9 @@ function PlusIcon(): JSX.Element {
 export function AllocationPage(): JSX.Element {
   const api = useTraderApi();
   const { data, setData, loading, error, reload } = useFundDashboard(api);
+  const { account: cashAccount, setAccount: setCashAccount, reload: reloadCash, error: cashError } = useCashAccount(api);
   const [selectedCode, setSelectedCode] = useState(readSelectedFund);
+  const [cashSelected, setCashSelected] = useState(false);
   const [expanded, setExpanded] = useState<Set<FundAllocationKey>>(new Set());
   const [search, setSearch] = useState("");
   const [detailTab, setDetailTab] = useState<"plans" | "transactions" | null>(null);
@@ -111,6 +114,7 @@ export function AllocationPage(): JSX.Element {
     setNotice(null);
     try {
       setData(await api.refreshFunds());
+      await reloadCash({ silent: true });
       setNotice({ tone: "success", text: "已刷新净值并执行到期计划" });
     } catch (cause) {
       setNotice({ tone: "error", text: cause instanceof Error ? cause.message : String(cause) });
@@ -142,6 +146,7 @@ export function AllocationPage(): JSX.Element {
     try {
       await api.updatePlan(plan.id, planInputFromView(plan, { enabled: !plan.enabled }));
       await reload();
+      await reloadCash({ silent: true });
       setNotice({ tone: "success", text: plan.enabled ? "定投计划已停用" : "定投计划已启用" });
     } catch (cause) {
       setNotice({ tone: "error", text: cause instanceof Error ? cause.message : String(cause) });
@@ -160,6 +165,7 @@ export function AllocationPage(): JSX.Element {
       else await api.deleteTransaction(pendingDelete.id);
       setPendingDelete(null);
       await reload();
+      await reloadCash({ silent: true });
       setNotice({
         tone: "success",
         text: pendingDelete.kind === "plan-reset"
@@ -181,16 +187,19 @@ export function AllocationPage(): JSX.Element {
     setDrawer(null);
     setSearch("");
     setSelectedCode(code);
+    setCashSelected(false);
     setExpanded((prev) => new Set(prev).add(category));
     setDetailTab(action === "plan" ? "plans" : "transactions");
     setNotice({ tone: "success", text: message });
     void reload();
+    void reloadCash({ silent: true });
   };
 
   const selectFund = (code: string): void => {
     const position = data?.positions.find((item) => item.code === code);
     pendingSelection.current = null;
     setSelectedCode(code);
+    setCashSelected(false);
     setDetailTab(null);
     if (position) setExpanded((prev) => new Set(prev).add(position.allocationKey));
     if (window.matchMedia("(max-width: 900px)").matches) {
@@ -250,7 +259,7 @@ export function AllocationPage(): JSX.Element {
     }))
     .filter((category) => !query || category.funds.length > 0);
   const selectedFund = data.funds.find((fund) => fund.code === selectedCode) ?? null;
-  const selectedPosition = data.positions.find((position) => position.code === selectedCode) ?? null;
+  const selectedPosition = cashSelected ? null : data.positions.find((position) => position.code === selectedCode) ?? null;
   const selectedPlans = selectedPosition ? data.plans.filter((plan) => plan.fundCode === selectedPosition.code) : [];
   const selectedTransactions = selectedPosition ? data.transactions.filter((tx) => tx.fundCode === selectedPosition.code) : [];
   const openingTransactions = selectedTransactions.filter((tx) => tx.source === "opening");
@@ -334,6 +343,9 @@ export function AllocationPage(): JSX.Element {
               </div>
             ) : visibleCategories.map((category) => {
               const open = query ? true : expanded.has(category.key);
+              const isCashCategory = category.key === "cash";
+              const cashBalance = cashAccount?.balance ?? 0;
+              const cashTotal = cashBalance + category.marketValue;
               return (
                 <div className={`tree-category ${open ? "is-open" : ""}`} key={category.key}>
                   <div className="tree-category-head">
@@ -346,25 +358,51 @@ export function AllocationPage(): JSX.Element {
                       <PlusIcon />
                     </button>
                   </div>
-                  <div className="tree-category-meta">
-                    <span>{category.target === null ? "无目标" : `目标 ${category.target}%`} · 占比 {formatWeight(category.weight)}</span>
-                    <strong>{formatMoney(category.marketValue)}</strong>
-                  </div>
+                  {isCashCategory ? (
+                    <div className="tree-category-meta">
+                      <span>现金合计</span>
+                      <strong>{cashAccount ? formatMoney(cashTotal) : "—"}</strong>
+                    </div>
+                  ) : (
+                    <div className="tree-category-meta">
+                      <span>{category.target === null ? "无目标" : `目标 ${category.target}%`} · 占比 {formatWeight(category.weight)}</span>
+                      <strong>{formatMoney(category.marketValue)}</strong>
+                    </div>
+                  )}
                   {open && (
                     <div className="tree-funds">
+                      {isCashCategory && (
+                        <button
+                          type="button"
+                          className={`tree-fund cash-account-row ${cashSelected ? "is-active" : ""}`}
+                          aria-current={cashSelected ? "true" : undefined}
+                          onClick={() => setCashSelected(true)}
+                        >
+                          <span className="tree-fund-main">
+                            <strong>现金账户</strong>
+                            <small>定投扣款 · 只做定期校准</small>
+                          </span>
+                          <span className="tree-fund-value">
+                            <strong className={cashAccount && cashAccount.balance < 0 ? "is-negative" : ""}>{cashAccount ? formatMoney(cashAccount.balance) : "—"}</strong>
+                            <small>可用现金</small>
+                          </span>
+                        </button>
+                      )}
                       {category.funds.length === 0 ? (
+                        !isCashCategory && (
                         <div className="tree-empty compact">
                           <span>该分类暂无基金</span>
                           <button type="button" className="link-button" onClick={() => setDrawer({ mode: "addFund", initialCategory: category.key })}>添加基金</button>
                         </div>
+                        )
                       ) : category.funds.map((fund) => {
                         const latest = data.fundPerformance?.[fund.code]?.points.at(-1) ?? null;
                         return (
                         <button
                           key={fund.code}
                           type="button"
-                          className={`tree-fund ${selectedCode === fund.code ? "is-active" : ""}`}
-                          aria-current={selectedCode === fund.code}
+                          className={`tree-fund ${selectedCode === fund.code && !cashSelected ? "is-active" : ""}`}
+                          aria-current={selectedCode === fund.code && !cashSelected ? "true" : undefined}
                           onClick={() => selectFund(fund.code)}
                         >
                           <span className="tree-fund-main">
@@ -390,7 +428,18 @@ export function AllocationPage(): JSX.Element {
         </aside>
 
         <section className="panel detail-panel" id="fund-detail">
-          {!selectedPosition ? (
+          {cashSelected ? (
+            cashAccount ? (
+              <CashAccountPanel account={cashAccount} onChanged={setCashAccount} />
+            ) : (
+              <div className="detail-empty">
+                <div className="empty-icon">¥</div>
+                <h2>{cashError ? "现金账户加载失败" : "正在读取现金账户…"}</h2>
+                {cashError && <p>{cashError}</p>}
+                {cashError && <button type="button" className="btn" onClick={() => void reloadCash()}>重试</button>}
+              </div>
+            )
+          ) : !selectedPosition ? (
             <div className="detail-empty">
               <div className="empty-icon">账</div>
               <h2>{data.funds.length === 0 ? "还没有基金账户" : "从左侧选择一只基金"}</h2>
