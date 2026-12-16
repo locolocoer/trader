@@ -1,0 +1,96 @@
+import { describe, expect, it } from "vitest";
+import {
+  calculateFundPerformance,
+  computeFundPositions,
+  inferFundAssetClass,
+  listPlanScheduledDates,
+  resolvePlanExecutions,
+  type FundTransactionLike,
+} from "@trader/shared/fund";
+import { parsePingzhongData } from "./fund-source";
+
+describe("基金分类识别", () => {
+  it("按名称和天天基金类型细分资产", () => {
+    expect(inferFundAssetClass("华安纳斯达克100ETF联接(QDII)A", "指数型-海外股票")).toBe("us_equity_broad");
+    expect(inferFundAssetClass("沪深300ETF华泰柏瑞", "指数型-股票")).toBe("cn_equity_broad");
+    expect(inferFundAssetClass("易方达中债7-10年期国开行债券指数", "债券型-长债")).toBe("bond_cn");
+    expect(inferFundAssetClass("易方达黄金ETF联接A", "商品（不含QDII）")).toBe("gold");
+    expect(inferFundAssetClass("易方达天天理财货币A", "货币型-普通货币")).toBe("cash");
+    expect(inferFundAssetClass("恒生科技ETF", "指数型-海外股票")).toBe("hk_equity");
+  });
+});
+
+describe("定投计划日期解析", () => {
+  it("每月1日遇到周末顺延到下一交易日", () => {
+    const navByDate = { "2026-11-02": 7.6887, "2026-12-01": 7.5499 };
+    const executions = resolvePlanExecutions({
+      id: 1, frequency: "monthly", startDate: "2026-11-01", endDate: null, weekday: null, dayOfMonth: 1,
+    }, navByDate, "2026-12-16");
+    expect(executions).toEqual([
+      { planId: 1, scheduledDate: "2026-11-01", date: "2026-11-02", nav: 7.6887 },
+      { planId: 1, scheduledDate: "2026-12-01", date: "2026-12-01", nav: 7.5499 },
+    ]);
+  });
+
+  it("未来计划不提前买入；每周只在指定星期", () => {
+    const executions = resolvePlanExecutions({
+      id: 2, frequency: "weekly", startDate: "2026-12-14", endDate: null, weekday: 1, dayOfMonth: null,
+    }, { "2026-12-14": 1, "2026-12-21": 2 }, "2026-12-20");
+    expect(executions).toEqual([{ planId: 2, scheduledDate: "2026-12-14", date: "2026-12-14", nav: 1 }]);
+    expect(listPlanScheduledDates({ frequency: "weekly", weekday: 1, dayOfMonth: null, startDate: "2026-12-14", endDate: null }, "2026-12-28"))
+      .toEqual(["2026-12-14", "2026-12-21", "2026-12-28"]);
+  });
+
+  it("每个交易日计划直接使用实际公布净值的日期", () => {
+    const executions = resolvePlanExecutions({
+      id: 3, frequency: "daily", startDate: "2026-12-14", endDate: null, weekday: null, dayOfMonth: null,
+    }, { "2026-12-11": 1, "2026-12-14": 2, "2026-12-15": 3 }, "2026-12-15");
+    expect(executions.map((item) => item.date)).toEqual(["2026-12-14", "2026-12-15"]);
+  });
+});
+
+describe("基金持仓与收益计算", () => {
+  const funds = [{ code: "510300", name: "沪深300ETF", assetClass: "cn_equity_broad" as const, category: "指数型-股票" }];
+  const transactions: FundTransactionLike[] = [
+    { id: 1, fundCode: "510300", date: "2026-11-02", kind: "buy", amount: 999, shares: 100, nav: 9.99, fee: 1 },
+    { id: 2, fundCode: "510300", date: "2026-12-01", kind: "buy", amount: 1000, shares: 100, nav: 10, fee: 0 },
+    { id: 3, fundCode: "510300", date: "2026-12-10", kind: "sell", amount: 550, shares: 50, nav: 11, fee: 0 },
+  ];
+
+  it("按移动加权平均成本算持仓和已实现收益", () => {
+    const positions = computeFundPositions(transactions, funds, { "510300": [{ date: "2026-12-15", nav: 12 }] });
+    const position = positions[0];
+    expect(position.shares).toBeCloseTo(150, 8);
+    expect(position.costBasis).toBeCloseTo(1500, 8);
+    expect(position.realizedPnl).toBeCloseTo(50, 8);
+    expect(position.marketValue).toBeCloseTo(1800, 8);
+    expect(position.holdingPnl).toBeCloseTo(300, 8);
+    expect(position.totalPnl).toBeCloseTo(350, 8);
+    expect(position.totalReturn).toBeCloseTo(350 / 2000, 8);
+  });
+
+  it("自动生成逐日市值并得到 TWR 收益", () => {
+    const navByFund = { "510300": [{ date: "2026-11-02", nav: 9.99 }, { date: "2026-12-01", nav: 10 }, { date: "2026-12-10", nav: 11 }, { date: "2026-12-15", nav: 12 }] };
+    const result = calculateFundPerformance(transactions, navByFund);
+    expect(result.points.length).toBe(5);
+    expect(result.points.at(-1)?.cumulativeProfit).toBeCloseTo(350, 8);
+    expect(result.summary.cumulativeReturn).toBeGreaterThan(0.1);
+    expect(result.summary.targetStatus).toBe("on-track");
+  });
+});
+
+describe("净值文件解析", () => {
+  it("把北京时间零点时间戳转成正确日期", () => {
+    const text = 'var Data_netWorthTrend = [{"x":1797177600000,"y":4.0736,"equityReturn":0.24},{"x":1797264000000,"y":4.0666,"equityReturn":-0.17}];';
+    const points = parsePingzhongData(text, "cn_equity_broad");
+    expect(points.map((point) => point.date)).toEqual(["2026-12-14", "2026-12-15"]);
+    expect(points.at(-1)?.nav).toBeCloseTo(4.0666, 8);
+  });
+
+  it("货币基金按 1 元净值生成日期序列", () => {
+    const text = 'var Data_millionCopiesIncome = [[1797177600000,0.3071],[1797264000000,0.2966]];';
+    const points = parsePingzhongData(text, "cash");
+    expect(points.length).toBe(2);
+    expect(points.every((point) => point.nav === 1)).toBe(true);
+  });
+});

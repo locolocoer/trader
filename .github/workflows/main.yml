@@ -1,4 +1,4 @@
-name: Build Installers
+name: Build
 
 on:
   push:
@@ -13,8 +13,23 @@ permissions:
 
 jobs:
   test:
-    name: Test (typecheck + build)
+    name: Test (typecheck + backend tests + web/server build)
     runs-on: ubuntu-latest
+    services:
+      mariadb:
+        image: mariadb:11
+        env:
+          MARIADB_ROOT_PASSWORD: root
+          MARIADB_DATABASE: nasdaq100
+          MARIADB_USER: app
+          MARIADB_PASSWORD: app_local_pw
+        ports:
+          - 3307:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -28,8 +43,24 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Run check (typecheck + build)
-        run: npm run check
+      - name: Initialize local test database
+        run: docker exec -i ${{ job.services.mariadb.id }} mariadb --default-character-set=utf8mb4 -uapp -papp_local_pw nasdaq100 < apps/server/db/local-schema.sql
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Backend tests (with MariaDB)
+        run: npm run test -w @trader/server
+        env:
+          DATABASE_URL: mysql://app:app_local_pw@127.0.0.1:3307/nasdaq100
+
+      - name: Build web and server
+        run: |
+          npm run build:web
+          npm run build:server
+
+      - name: Build desktop
+        run: npm run build:desktop
 
   build:
     name: Build Windows installer
@@ -49,11 +80,11 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Build
+      - name: Build all
         run: npm run build
 
-      - name: Package installer
-        run: npm run package -- --publish never
+      - name: Package desktop installer
+        run: npm run package -w nasdaq100-desktop -- --publish never
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
 
@@ -62,10 +93,10 @@ jobs:
         with:
           name: installers-windows
           path: |
-            dist/*.exe
-            dist/*.zip
-            dist/*.yml
-            dist/*.blockmap
+            apps/desktop/dist/*.exe
+            apps/desktop/dist/*.zip
+            apps/desktop/dist/*.yml
+            apps/desktop/dist/*.blockmap
           if-no-files-found: warn
 
   release:

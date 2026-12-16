@@ -1,6 +1,13 @@
 ﻿node_modules/
-out/
 dist/
+out/
+logs/
 *.log
-.DS_Store
+*.err
+*.out
+.env
+.env.*
+!.env.example
 .chrome-*/
+.buildtmp/
+.DS_Store

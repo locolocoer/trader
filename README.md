@@ -1,64 +1,101 @@
-# 多资产定投监控台 · Windows 桌面客户端
+# Trader
 
-独立的 Windows 桌面 UI（Electron + React 19 + TypeScript），视觉风格参考 `audioPlayer` 项目（无边框标题栏、深色圆角侧边栏、卡片式内容区），数据通过 HTTP 直接调用线上网站接口读写，**与线上网站共用同一账户、同一份云端数据**。桌面端的改动不会影响线上网站代码。
+一个后端、一个 Web 端、一个 Windows 桌面端的基金/多资产投资平台。
 
-## 数据同步机制
+```
+                                  ┌──────────────────────────────┐
+  Web 浏览器 ── /api/trpc ───────▶ │  apps/server                 │
+  Electron 桌面端 ── /api/trpc ──▶ │  Hono + tRPC + MariaDB       │
+                                  └──────────────┬───────────────┘
+                                                 │
+  apps/web / apps/desktop / apps/server 共同依赖 packages/shared
+  （契约类型、收益/TWR/策略计算、基金定投执行与持仓计算）
+```
 
-- 登录：调用线上 `POST /api/local/login`（访问口令），服务端签发 `kimi_sid` 会话 cookie，客户端把它存到 Electron 用户目录（`state.json`）。口令本身不落盘。
-- 读取：`GET /api/trpc/portfolio.get`（持仓、逐次登记、每日收益、暂缓状态）及其它公开接口（`market.quotes`、`market.history`、`market.intraday`、`quantPaper.dashboard`）。
-- 写入：`POST /api/trpc/portfolio.save`，带 `expectedRevision` 修订号。云端被其它设备改过时会返回 `conflict`，界面提示刷新后重试，不会静默覆盖。
-- 因此：桌面端保存后网页端刷新即可看到；网页端修改后桌面端刷新（每 60 秒也会自动重拉）即可同步。
+## 目录
 
-## 页面
-
-| 页面 | 说明 |
+| 路径 | 说明 |
 | --- | --- |
-| 今日执行 | 读取云端持仓与本月净出入，按网站相同的低配优先规则计算本期建议投入；展示实时行情报价 |
-| 资产配置 | 编辑五类资产（含纳指100场内+场外合并、现金）市值与本月可投资金、风险暂缓，保存即同步云端 |
-| 收益跟踪 | 使用与网站一致的时间加权收益算法，展示累计收益、收益率 vs 10% 年化目标曲线、逐日记录 |
-| 走势看盘 | 沪深300、纳指100(QQQ)、标普500(SPY)、红利低波50 的日线与日内走势（含昨收参考线） |
-| 模拟盘 | 14 个量化模型等额资金并行对比：收益率曲线同图对比、各模型卡片、折叠调仓明细 |
-| 设置与说明 | 账户信息、导出 JSON 备份、打开网页版、退出登录 |
+| `apps/server` | 统一后端：Hono + tRPC + Drizzle + MariaDB；同时托管 Web 静态文件、定时更新净值并执行定投计划 |
+| `apps/web` | Web 端：React + Vite + Tailwind + tRPC 客户端 |
+| `apps/desktop` | Windows 桌面端：Electron + electron-vite + electron-updater |
+| `packages/shared` | 三端共用：数据契约（zod）、组合收益/TWR/策略、基金分类/定投/持仓收益计算 |
 
-数据口径直接复用线上前端源码的 `strategy.ts` / `performance.ts` 逻辑（复制到 `src/renderer/lib/`），保证与网站算出相同结果。
+## 新增能力（基金定投）
 
-## 开发与打包
+- **按 6 位基金代码识别基金**：输入基金代码，后端通过天天基金（东方财富）查询基金名称、类型、基金公司，并拉取历史净值。
+- **资产进一步细分**：A股宽基、A股行业/主题、港股、美股宽基、美股行业/主题、全球/海外、境内债券、美元债、黄金、商品、货币/现金管理、另类等。
+- **每只基金独立定投计划**：金额、每日/每周/每月、开始/结束日期、平台、备注；可启用/停用/编辑/删除。
+- **自动执行**：后台定时任务在每个交易日收盘后更新净值；到期计划按最新已公布净值生成买入记录（`fund.plan.create` / 调度器均幂等，不会重复买同一期）。
+- **自动收益**：持仓按移动加权平均成本计算；累计收益、已实现收益、持仓收益；自动生成逐日总市值净值做时间加权收益率（TWR）。
+- **手动补录**：支持首次建仓/漏录时按日期补买、卖出；日常定投无需手工录入。
+- **兼容旧数据**：旧版 `portfolio_states` JSON、收益记录、量化模拟盘原样保留。基金账本是新增的独立表与页面；旧版按资产桶登记的持仓不会猜测对应基金，需在新页面用实际基金代码补录/建计划。
 
-要求：Node.js ≥ 20、Windows x64。
+## 本地开发
+
+环境：Node.js 22+、Windows/Linux。数据库可用 MariaDB 11。
 
 ```bash
 npm install
-npm run dev        # 开发模式（需 Electron 二进制）
-npm run build      # 构建 out/
-npm run package    # 打出 Windows NSIS 安装包到 dist/
+
+# 后端：复制 apps/server/.env.example（或本地 .env）并配置 DATABASE_URL
+# 建表（本地便携 MariaDB 3307）：
+#   mariadb --skip-ssl -h 127.0.0.1 -P 3307 -u app -papp_local_pw nasdaq100 < apps/server/db/local-schema.sql
+npm run dev          # 同时启动后端(3000) + Web(5173，/api 代理到后端)
+
+npm run dev:desktop  # 启动 Electron 桌面端（默认连线上后端）
+# 桌面端联调本地后端：
+#   PowerShell: $env:TRADER_API_BASE='http://127.0.0.1:3000'; npm run dev:desktop
 ```
 
-若 `npm install` 跳过了 Electron 的下载脚本，可执行：
+开发环境后端没有 Kimi OAuth 时，`apps/server/.env` 中 `LOCAL_AUTH=1` 开启本地口令登录；生产环境建议只配置 `LOCAL_AUTH_PASSWORD` 并限制访问，或切回 Kimi OAuth。
+
+## 测试与构建
 
 ```bash
-node node_modules/electron/install.js
+npm run typecheck    # 四个工作区类型检查
+npm test             # 后端 vitest（需要本地 MariaDB，默认 3307 端口）
+npm run build        # Web 构建到 apps/server/dist/public，再打包后端与桌面端
+npm run package:desktop  # Windows NSIS 安装包（apps/desktop/dist）
 ```
 
-打包产物：
+后端测试中的数据库用例使用固定测试账户 id（900000001 等）并在结束时清理，不会碰真实账户。
 
-- `dist/Nasdaq100-Desktop-Setup-1.0.0.exe`（NSIS 安装包，约 117MB）
-- `dist/win-unpacked/多资产定投监控台.exe`（免安装目录版）
+## 后端 API（新增）
 
-> 首次打包时 electron-builder 需要联网下载 nsis 等工具；若网络超时，可重试或配置 `ELECTRON_BUILDER_CACHE` 指向已有缓存目录。
+所有基金接口都要求登录；通过 tRPC `fund.*` 提供，Web 与桌面端共用：
 
-## 安全说明
+| 接口 | 作用 |
+| --- | --- |
+| `fund.dashboard` | 基金账本总览：持仓、计划、交易、分类收益、TWR 曲线 |
+| `fund.resolve` | 按基金代码识别基金、拉取历史净值并入库 |
+| `fund.refresh` | 更新用户基金的净值并执行到期定投 |
+| `fund.plan.create/update/delete` | 定投计划管理 |
+| `fund.transaction.add/delete` | 手动买入/卖出补录（计划自动记录不可单独删除） |
 
-- 桌面端在主进程（`src/main/index.ts`）代为请求线上接口，渲染层不直接接触网络请求源码；`contextIsolation: true`、`nodeIntegration: false`。
-- 会话 cookie 以明文形式存放在 `%APPDATA%/多资产定投监控台/state.json`，退出登录会清除。
-- 桌面端的任何操作都通过线上接口，不直接连数据库。
+## 数据库迁移
 
-## 目录结构
+新增表（全为可重复执行的 `CREATE TABLE IF NOT EXISTS`）：
 
+- `apps/server/db/migrations/0001_fund_ledger.sql`（线上/已有库执行）
+- `apps/server/db/local-schema.sql`（本地新库全量建表）
+
+表：`funds`、`fund_nav_history`、`fund_plans`、`fund_transactions`。
+
+## 部署
+
+应用目录仍为 `/opt/nasdaq100`，只部署 `apps/server/dist`（`boot.js` + `public/`）：
+
+```bash
+npm run build
+# 备份旧 dist 与数据库后：
+# 1) 在 nasdaq100 库执行 0001_fund_ledger.sql
+# 2) 上传 dist/ 到 /opt/nasdaq100/dist/
+# 3) systemctl restart nasdaq100
 ```
-src/main/index.ts          主进程：窗口、IPC、调用线上接口（cookie 维护）
-src/preload/index.ts       contextBridge 暴露 window.api
-src/renderer/              本地 UI（App.tsx、pages/、lib/、components/）
-src/renderer/lib/          复用的计算逻辑与类型
-build/icon.png             应用图标（256×256）
-electron-builder.yml       Windows NSIS 打包配置
-```
+
+环境变量与旧版一致；`HOST=127.0.0.1`、`PORT=8899`，由 Caddy 反代 TLS。`apps/server/api/runtime.ts` 会启动原有量化模拟盘调度器和新的基金净值/定投调度器（每 30 分钟一次，启动 20 秒后首次执行）。
+
+## 桌面端发布
+
+桌面端版本发布由 GitHub Actions 打包 Windows 安装包并通过 electron-updater 自动更新。发版前先确认后端基金接口已上线，再打标签（如 `v1.1.0`）。

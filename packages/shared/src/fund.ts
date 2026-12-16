@@ -1,0 +1,394 @@
+import { calculatePerformance, type PerformanceSummary } from "./performance";
+import type {
+  FundAssetClass,
+  FundPerformancePoint,
+  FundPerformanceSummary,
+  FundPlan,
+  FundPlanFrequency,
+  FundPosition,
+  FundTransactionKind,
+} from "./contracts/fund";
+import { FUND_ASSET_CLASS_LABELS } from "./contracts/fund";
+
+export type FundNavPoint = { date: string; nav: number };
+
+export type FundTransactionLike = {
+  id?: number;
+  fundCode: string;
+  date: string;
+  kind: FundTransactionKind;
+  /** 成交金额（份额 × 净值），不含手续费 */
+  amount: number;
+  shares: number;
+  nav: number;
+  fee: number;
+  createdAt?: string;
+};
+
+export type FundPositionInput = {
+  code: string;
+  name: string;
+  assetClass: FundAssetClass;
+  category: string;
+  company?: string | null;
+};
+
+export type PlanExecution = {
+  planId: number;
+  /** 计划应执行的日期（周末/节假日顺延前的日期） */
+  scheduledDate: string;
+  /** 实际成交日：使用该日净值 */
+  date: string;
+  nav: number;
+};
+
+const DAY_MS = 86_400_000;
+
+function parseDate(date: string): number {
+  return Date.parse(`${date}T00:00:00Z`);
+}
+
+function formatDate(ms: number): string {
+  return new Date(ms).toISOString().slice(0, 10);
+}
+
+function isoWeekday(date: string): number {
+  const day = new Date(`${date}T00:00:00Z`).getUTCDay();
+  return day === 0 ? 7 : day;
+}
+
+function minDate(first: string, second: string): string {
+  return first < second ? first : second;
+}
+
+/** 按基金名称与天天基金类型粗略归类；用户后续可手动改。 */
+export function inferFundAssetClass(name: string, category: string): FundAssetClass {
+  const text = `${name} ${category}`;
+  if (/货币|现金管理|理财/.test(text)) return "cash";
+  if (/黄金|Gold/i.test(text)) return "gold";
+  if (/白银|原油|豆粕|商品|有色|能化|农产品/.test(text)) return "commodity";
+  if (/美元债|美债|美国国债|全球债券/.test(text)) return "bond_us";
+  if (/债券|纯债|短债|中短债|长债|利率债|信用债|可转债|固收/.test(text)) return "bond_cn";
+  if (/纳斯达克|纳指|标普500|道琼斯|美国|美股|Vanguard|S&P/i.test(text)) {
+    if (/科技|医药|消费|半导体|芯片|新能源|人工智能|信息技术|生物|金融|地产|能源|行业/.test(name)) {
+      return "us_equity_sector";
+    }
+    return "us_equity_broad";
+  }
+  if (/恒生|港股|香港|H股/.test(text)) return "hk_equity";
+  if (/全球|海外|亚太|欧洲|日本|印度|越南|新兴市场|QDII|中概|互联/.test(text)) return "global_equity";
+  if (/沪深300|上证50|中证500|中证1000|中证800|中证A500|创业板|科创50|科创100|深证100|北证50|MSCI中国|宽基|全指/.test(text)) {
+    return "cn_equity_broad";
+  }
+  if (/另类|REITs|reits|量化对冲/.test(text)) return "alternative";
+  if (/指数型|股票|偏股|混合型|ETF|LOF/.test(text)) return "cn_equity_sector";
+  return "other";
+}
+
+/** 生成某计划在某段时间内的“应执行日期”（日历日，不含顺延）。 */
+export function listPlanScheduledDates(plan: Pick<FundPlan, "frequency" | "weekday" | "dayOfMonth" | "startDate" | "endDate">, throughDate: string): string[] {
+  if (plan.endDate && throughDate > plan.endDate) throughDate = plan.endDate;
+  if (throughDate < plan.startDate) return [];
+  if (plan.frequency === "daily") return [];
+
+  const startMs = parseDate(plan.startDate);
+  const limitMs = parseDate(throughDate);
+  const dates: string[] = [];
+
+  if (plan.frequency === "weekly") {
+    const weekday = plan.weekday ?? 1;
+    const offset = (weekday - isoWeekday(plan.startDate) + 7) % 7;
+    for (let ms = startMs + offset * DAY_MS; ms <= limitMs; ms += 7 * DAY_MS) {
+      dates.push(formatDate(ms));
+    }
+    return dates;
+  }
+
+  if (plan.frequency === "monthly") {
+    const dayOfMonth = plan.dayOfMonth ?? 1;
+    const start = new Date(startMs);
+    let year = start.getUTCFullYear();
+    let month = start.getUTCMonth();
+    while (true) {
+      const daysInMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+      const candidate = formatDate(Date.UTC(year, month, Math.min(dayOfMonth, daysInMonth)));
+      if (parseDate(candidate) > limitMs) break;
+      if (candidate >= plan.startDate) dates.push(candidate);
+      month += 1;
+      if (month > 11) {
+        month = 0;
+        year += 1;
+      }
+    }
+  }
+  return dates;
+}
+
+/** 计算从 today 起的下一个计划日期（仅用于展示，不判断净值是否已公布）。 */
+export function nextPlanDate(plan: Pick<FundPlan, "frequency" | "weekday" | "dayOfMonth" | "startDate" | "endDate">, today: string): string | null {
+  if (plan.endDate && today > plan.endDate) return null;
+  const from = today < plan.startDate ? plan.startDate : today;
+  if (plan.frequency === "daily") {
+    let ms = parseDate(from);
+    for (let i = 0; i < 8; i += 1) {
+      const weekday = isoWeekday(formatDate(ms));
+      if (weekday <= 5) return formatDate(ms);
+      ms += DAY_MS;
+    }
+    return null;
+  }
+  if (plan.frequency === "weekly") {
+    const weekday = plan.weekday ?? 1;
+    const offset = (weekday - isoWeekday(from) + 7) % 7;
+    const candidate = formatDate(parseDate(from) + offset * DAY_MS);
+    return plan.endDate && candidate > plan.endDate ? null : candidate;
+  }
+  const dayOfMonth = plan.dayOfMonth ?? 1;
+  const fromDate = new Date(`${from}T00:00:00Z`);
+  let year = fromDate.getUTCFullYear();
+  let month = fromDate.getUTCMonth();
+  for (let i = 0; i < 24; i += 1) {
+    const daysInMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+    const candidate = formatDate(Date.UTC(year, month, Math.min(dayOfMonth, daysInMonth)));
+    if (candidate >= from && (!plan.endDate || candidate <= plan.endDate)) return candidate;
+    month += 1;
+    if (month > 11) {
+      month = 0;
+      year += 1;
+    }
+  }
+  return null;
+}
+
+/** 根据已公布的净值日期，解析出计划应执行的买入及实际成交净值。 */
+export function resolvePlanExecutions(
+  plan: Pick<FundPlan, "id" | "frequency" | "weekday" | "dayOfMonth" | "startDate" | "endDate">,
+  navByDate: Record<string, number>,
+  today: string,
+): PlanExecution[] {
+  const navDates = Object.keys(navByDate)
+    .filter((date) => Number.isFinite(navByDate[date]) && navByDate[date] > 0)
+    .sort();
+  if (!navDates.length) return [];
+
+  const upper = plan.endDate ? minDate(plan.endDate, today) : today;
+  if (upper < plan.startDate) return [];
+
+  if (plan.frequency === "daily") {
+    return navDates
+      .filter((date) => date >= plan.startDate && date <= upper)
+      .map((date) => ({ planId: plan.id, scheduledDate: date, date, nav: navByDate[date] }));
+  }
+
+  const executions: PlanExecution[] = [];
+  for (const scheduledDate of listPlanScheduledDates(plan, upper)) {
+    if (scheduledDate < plan.startDate || scheduledDate > upper) continue;
+    const effective = navDates.find((date) => date >= scheduledDate);
+    if (!effective) continue;
+    if (effective > today) continue;
+    if (plan.endDate && effective > plan.endDate) continue;
+    executions.push({ planId: plan.id, scheduledDate, date: effective, nav: navByDate[effective] });
+  }
+  return executions;
+}
+
+/** 按移动加权平均成本计算每只基金的持仓与累计收益。 */
+export function computeFundPositions(
+  transactions: FundTransactionLike[],
+  funds: FundPositionInput[],
+  navByFund: Record<string, FundNavPoint[]>,
+): FundPosition[] {
+  const fundMap = new Map(funds.map((fund) => [fund.code, fund]));
+  const sorted = [...transactions].sort((a, b) => {
+    if (a.date !== b.date) return a.date.localeCompare(b.date);
+    if ((a.createdAt ?? "") !== (b.createdAt ?? "")) return (a.createdAt ?? "").localeCompare(b.createdAt ?? "");
+    return (a.id ?? 0) - (b.id ?? 0);
+  });
+
+  type Accumulator = {
+    shares: number;
+    costBasis: number;
+    realizedPnl: number;
+    totalBuyCost: number;
+    sellProceeds: number;
+  };
+  const acc = new Map<string, Accumulator>();
+  const ensure = (code: string): Accumulator => {
+    let item = acc.get(code);
+    if (!item) {
+      item = { shares: 0, costBasis: 0, realizedPnl: 0, totalBuyCost: 0, sellProceeds: 0 };
+      acc.set(code, item);
+    }
+    return item;
+  };
+
+  for (const t of sorted) {
+    const item = ensure(t.fundCode);
+    if (t.kind === "buy") {
+      item.shares += t.shares;
+      item.costBasis += t.amount + t.fee;
+      item.totalBuyCost += t.amount + t.fee;
+    } else {
+      const avgCost = item.shares > 0 ? item.costBasis / item.shares : 0;
+      const soldShares = Math.min(item.shares, t.shares);
+      const soldCost = soldShares * avgCost;
+      const proceeds = t.amount - t.fee;
+      item.shares = Math.max(0, item.shares - t.shares);
+      item.costBasis = Math.max(0, item.costBasis - soldCost);
+      item.realizedPnl += proceeds - soldCost;
+      item.sellProceeds += proceeds;
+    }
+  }
+
+  const rows: FundPosition[] = [];
+  for (const [code, item] of acc) {
+    const fund = fundMap.get(code);
+    const navPoints = (navByFund[code] ?? []).filter((point) => Number.isFinite(point.nav) && point.nav > 0)
+      .sort((a, b) => a.date.localeCompare(b.date));
+    const latest = navPoints.at(-1);
+    const latestNav = latest?.nav ?? 0;
+    const navDate = latest?.date ?? "";
+    const assetClass = fund?.assetClass ?? "other";
+    const marketValue = item.shares * latestNav;
+    const holdingPnl = marketValue - item.costBasis;
+    const totalPnl = marketValue + item.sellProceeds - item.totalBuyCost;
+    rows.push({
+      code,
+      name: fund?.name ?? code,
+      assetClass,
+      assetClassLabel: FUND_ASSET_CLASS_LABELS[assetClass],
+      category: fund?.category ?? "",
+      company: fund?.company ?? null,
+      shares: item.shares,
+      costBasis: item.costBasis,
+      avgCost: item.shares > 0 ? item.costBasis / item.shares : 0,
+      latestNav,
+      navDate,
+      marketValue,
+      holdingPnl,
+      holdingReturn: item.costBasis > 0 ? holdingPnl / item.costBasis : 0,
+      realizedPnl: item.realizedPnl,
+      totalPnl,
+      totalReturn: item.totalBuyCost > 0 ? totalPnl / item.totalBuyCost : 0,
+      totalBuyCost: item.totalBuyCost,
+      weight: 0,
+    });
+  }
+
+  const totalValue = rows.reduce((sum, row) => sum + row.marketValue, 0);
+  for (const row of rows) row.weight = totalValue > 0 ? row.marketValue / totalValue : 0;
+  return rows.sort((a, b) => b.marketValue - a.marketValue);
+}
+
+/** 生成基金账本的逐日总市值与净流入，供 TWR 计算使用。 */
+export function generateFundDailyRecords(
+  transactions: FundTransactionLike[],
+  navByFund: Record<string, FundNavPoint[]>,
+): { date: string; totalValue: number; netFlow: number }[] {
+  if (!transactions.length) return [];
+  const sortedTransactions = [...transactions].sort((a, b) => a.date.localeCompare(b.date));
+  const firstDate = sortedTransactions[0].date;
+
+  const cleanNav: Record<string, FundNavPoint[]> = {};
+  for (const [code, points] of Object.entries(navByFund)) {
+    cleanNav[code] = [...points]
+      .filter((point) => Number.isFinite(point.nav) && point.nav > 0)
+      .sort((a, b) => a.date.localeCompare(b.date));
+  }
+
+  const navDates = new Set<string>();
+  for (const points of Object.values(cleanNav)) {
+    for (const point of points) {
+      if (point.date >= firstDate) navDates.add(point.date);
+    }
+  }
+  for (const t of sortedTransactions) navDates.add(t.date);
+  const dates = [...navDates].sort();
+
+  const pointers = new Map<string, number>();
+  const latestNav = new Map<string, number>();
+  const shares = new Map<string, number>();
+  // 建仓前补一个零市值基准点，让首笔买入的手续费/成本差进入累计收益，避免 TWR 与持仓收益差一笔费用。
+  const records: { date: string; totalValue: number; netFlow: number }[] = [{
+    date: formatDate(parseDate(firstDate) - DAY_MS),
+    totalValue: 0,
+    netFlow: 0,
+  }];
+  let transactionIndex = 0;
+
+  for (const date of dates) {
+    while (transactionIndex < sortedTransactions.length && sortedTransactions[transactionIndex].date <= date) {
+      const t = sortedTransactions[transactionIndex];
+      const current = shares.get(t.fundCode) ?? 0;
+      shares.set(t.fundCode, t.kind === "buy" ? current + t.shares : Math.max(0, current - t.shares));
+      transactionIndex += 1;
+    }
+
+    for (const [code, points] of Object.entries(cleanNav)) {
+      let index = pointers.get(code) ?? 0;
+      while (index < points.length && points[index].date <= date) {
+        latestNav.set(code, points[index].nav);
+        index += 1;
+      }
+      pointers.set(code, index);
+    }
+
+    let totalValue = 0;
+    for (const [code, quantity] of shares) {
+      if (quantity <= 0) continue;
+      totalValue += quantity * (latestNav.get(code) ?? 0);
+    }
+    let netFlow = 0;
+    for (const t of sortedTransactions) {
+      if (t.date !== date) continue;
+      netFlow += t.kind === "buy" ? t.amount + t.fee : -(t.amount - t.fee);
+    }
+    records.push({ date, totalValue, netFlow });
+  }
+  return records;
+}
+
+export function calculateFundPerformance(
+  transactions: FundTransactionLike[],
+  navByFund: Record<string, FundNavPoint[]>,
+  annualTarget = 0.1,
+): { points: FundPerformancePoint[]; summary: FundPerformanceSummary } {
+  const records = generateFundDailyRecords(transactions, navByFund);
+  const performance: PerformanceSummary = calculatePerformance(records, annualTarget);
+  const points: FundPerformancePoint[] = performance.points.map((point) => ({
+    date: point.date,
+    totalValue: point.totalValue,
+    netFlow: point.netFlow,
+    cumulativeProfit: point.cumulativeProfit,
+    cumulativeReturn: point.cumulativeReturn,
+    targetCumulativeReturn: point.targetCumulativeReturn,
+  }));
+  return {
+    points,
+    summary: {
+      elapsedDays: performance.elapsedDays,
+      cumulativeProfit: performance.cumulativeProfit,
+      cumulativeReturn: performance.cumulativeReturn,
+      annualizedReturn: performance.annualizedReturn,
+      targetStatus: performance.targetStatus,
+      latestDailyReturn: performance.latestDailyReturn,
+    },
+  };
+}
+
+/** 供测试/工具使用：把数组转换成按日期索引的净值表。 */
+export function indexNav(points: FundNavPoint[]): Record<string, number> {
+  return Object.fromEntries(points.filter((point) => Number.isFinite(point.nav) && point.nav > 0).map((point) => [point.date, point.nav]));
+}
+
+export function describePlanFrequency(plan: Pick<FundPlan, "frequency" | "weekday" | "dayOfMonth">): string {
+  const weekdayNames = ["", "周一", "周二", "周三", "周四", "周五"];
+  const frequencies: Record<FundPlanFrequency, string> = {
+    daily: "每个交易日",
+    weekly: `每周${weekdayNames[plan.weekday ?? 1] ?? "一"}`,
+    monthly: `每月 ${plan.dayOfMonth ?? 1} 日`,
+  };
+  return frequencies[plan.frequency];
+}
+
+export { FUND_ASSET_CLASS_LABELS };

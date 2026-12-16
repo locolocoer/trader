@@ -1,0 +1,13 @@
+{
+  "version": "7",
+  "dialect": "mysql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "5",
+      "when": 1793492482018,
+      "tag": "0000_add_quant_paper_states",
+      "breakpoints": true
+    }
+  ]
+}
