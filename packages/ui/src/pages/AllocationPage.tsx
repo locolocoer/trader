@@ -266,6 +266,7 @@ export function AllocationPage(): JSX.Element {
   const selectedPosition = data.positions.find((position) => position.code === selectedCode) ?? null;
   const selectedPlans = selectedPosition ? data.plans.filter((plan) => plan.fundCode === selectedPosition.code) : [];
   const selectedTransactions = selectedPosition ? data.transactions.filter((tx) => tx.fundCode === selectedPosition.code) : [];
+  const selectedDailyPoint = selectedPosition ? data.fundPerformance?.[selectedPosition.code]?.points.at(-1) ?? null : null;
   const planCountByCode = new Map<string, number>();
   for (const plan of data.plans) planCountByCode.set(plan.fundCode, (planCountByCode.get(plan.fundCode) ?? 0) + 1);
   const activePlans = data.plans.filter((plan) => plan.enabled);
@@ -365,7 +366,9 @@ export function AllocationPage(): JSX.Element {
                           <span>该分类暂无基金</span>
                           <button type="button" className="link-button" onClick={() => setDrawer({ mode: "addFund", initialCategory: category.key })}>添加基金</button>
                         </div>
-                      ) : category.funds.map((fund) => (
+                      ) : category.funds.map((fund) => {
+                        const latest = data.fundPerformance?.[fund.code]?.points.at(-1) ?? null;
+                        return (
                         <button
                           key={fund.code}
                           type="button"
@@ -380,9 +383,13 @@ export function AllocationPage(): JSX.Element {
                           <span className="tree-fund-value">
                             <strong>{formatMoney(fund.marketValue)}</strong>
                             <small className={toneClass(fund.totalPnl)}>{formatSignedMoney(fund.totalPnl)}</small>
+                            <small className={`tree-fund-today ${latest?.dailyProfit == null ? "" : toneClass(latest.dailyProfit)}`}>
+                              今日 {latest?.dailyProfit == null ? "—" : formatSignedMoney(latest.dailyProfit)}
+                            </small>
                           </span>
                         </button>
-                      ))}
+                        );
+                      })}
                     </div>
                   )}
                 </div>
@@ -421,9 +428,16 @@ export function AllocationPage(): JSX.Element {
                 <span>数据截至 {data.asOf}</span>
               </div>
 
-              <div className="stat-grid">
-                <div className="stat-card"><span>当前市值</span><strong>{formatMoney(selectedPosition.marketValue)}</strong><small>持有份额 {formatNumber(selectedPosition.shares, 2)}</small></div>
-                <div className="stat-card"><span>持仓成本</span><strong>{formatMoney(selectedPosition.costBasis)}</strong><small>平均成本 {formatNumber(selectedPosition.avgCost, 4)}</small></div>
+                        <div className="stat-grid">
+                          <div className="stat-card"><span>当前市值</span><strong>{formatMoney(selectedPosition.marketValue)}</strong><small>持有份额 {formatNumber(selectedPosition.shares, 2)}</small></div>
+                          <div className="stat-card">
+                            <span>今日收益</span>
+                            <strong className={selectedDailyPoint?.dailyProfit == null ? "" : toneClass(selectedDailyPoint.dailyProfit)}>
+                              {selectedDailyPoint?.dailyProfit == null ? "—" : formatSignedMoney(selectedDailyPoint.dailyProfit)}
+                            </strong>
+                            <small>{selectedDailyPoint ? `净值日 ${selectedDailyPoint.date}` : "暂无净值变动"}</small>
+                          </div>
+                          <div className="stat-card"><span>持仓成本</span><strong>{formatMoney(selectedPosition.costBasis)}</strong><small>平均成本 {formatNumber(selectedPosition.avgCost, 4)}</small></div>
                 <div className="stat-card"><span>持仓收益</span><strong className={toneClass(selectedPosition.holdingPnl)}>{formatSignedMoney(selectedPosition.holdingPnl)}</strong><small className={toneClass(selectedPosition.holdingReturn)}>{formatPercent(selectedPosition.holdingReturn)}</small></div>
                 <div className="stat-card"><span>已实现收益</span><strong className={toneClass(selectedPosition.realizedPnl)}>{formatSignedMoney(selectedPosition.realizedPnl)}</strong><small>卖出部分累计</small></div>
                 <div className="stat-card"><span>累计收益</span><strong className={toneClass(selectedPosition.totalPnl)}>{formatSignedMoney(selectedPosition.totalPnl)}</strong><small className={toneClass(selectedPosition.totalReturn)}>{formatPercent(selectedPosition.totalReturn)}</small></div>

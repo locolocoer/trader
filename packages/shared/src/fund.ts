@@ -421,6 +421,8 @@ export function calculateFundPerformance(
       netFlow: point.netFlow,
       cumulativeProfit: point.cumulativeProfit,
       cumulativeReturn: point.cumulativeReturn,
+      dailyProfit: point.profit,
+      dailyReturn: point.dailyReturn,
       cumulativeBuyCost,
       costReturn: cumulativeBuyCost > 0 ? point.cumulativeProfit / cumulativeBuyCost : null,
       targetCumulativeReturn: point.targetCumulativeReturn,

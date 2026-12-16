@@ -126,6 +126,7 @@ export function PerformancePage(): JSX.Element {
               const active = selectedRow?.fund.code === row.fund.code;
               const position = row.position;
               const hasPosition = Boolean(position && position.totalBuyCost > 0);
+              const latest = row.performance?.points.at(-1) ?? null;
               return (
                 <button
                   type="button"
@@ -144,6 +145,9 @@ export function PerformancePage(): JSX.Element {
                     </strong>
                     <small className={hasPosition && position ? toneClass(position.totalPnl) : ""}>
                       {hasPosition && position ? formatSignedMoney(position.totalPnl) : "暂无持仓"}
+                    </small>
+                    <small className={`tree-fund-today ${latest?.dailyProfit == null ? "" : toneClass(latest.dailyProfit)}`}>
+                      今日 {latest?.dailyProfit == null ? "—" : formatSignedMoney(latest.dailyProfit)}
                     </small>
                   </span>
                 </button>
