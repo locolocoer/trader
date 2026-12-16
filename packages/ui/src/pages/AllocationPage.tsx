@@ -21,8 +21,8 @@ type DrawerState =
   | { mode: "opening"; fundCode: string };
 
 type DeleteState =
-  | { kind: "plan"; id: number; title: string; description: string }
-  | { kind: "transaction"; id: number; title: string; description: string; successMessage?: string };
+  | { kind: "plan"; id: number; title: string; description: string; confirmLabel?: string }
+  | { kind: "transaction"; id: number; title: string; description: string; successMessage?: string; confirmLabel?: string };
 
 type NoticeState = { tone: "success" | "error"; text: string };
 
@@ -456,6 +456,7 @@ export function AllocationPage(): JSX.Element {
                               {plan.enabled ? <span className="tag tag-on">启用</span> : <span className="tag">已停用</span>}
                               {plan.pendingCount > 0 && <span className="tag tag-warn">待执行 {plan.pendingCount} 期</span>}
                               {plan.historySummary.skippedCount > 0 && <span className="tag">未执行 {plan.historySummary.skippedCount} 期</span>}
+                              {plan.historySummary.revokedCount > 0 && <span className="tag">已撤销 {plan.historySummary.revokedCount} 期</span>}
                               {!plan.autoExecute && <span className="tag">仅记录</span>}
                             </div>
                             <div className="plan-item-actions">
@@ -479,10 +480,11 @@ export function AllocationPage(): JSX.Element {
                                 已执行 {plan.historySummary.executedCount} 期 · 累计 {formatMoney(plan.historySummary.executedAmount)}
                                 {plan.historySummary.pendingCount > 0 ? ` · 待执行 ${plan.historySummary.pendingCount} 期` : ""}
                                 {plan.historySummary.skippedCount > 0 ? ` · 未执行 ${plan.historySummary.skippedCount} 期` : ""}
+                                {plan.historySummary.revokedCount > 0 ? ` · 已撤销 ${plan.historySummary.revokedCount} 期` : ""}
                               </span>
                             </summary>
                             {plan.history.length === 0 ? (
-                              <p className="plan-history-empty">还没有到期的定投期次；开始日期早于今天时，到期期次会按历史净值补记。</p>
+                              <p className="plan-history-empty">还没有可执行的定投期次；开始日期早于今天时，净值公布后会按历史净值补记。</p>
                             ) : (
                               <div className="plan-history-body">
                                 <table className="data-table plan-history-table">
@@ -499,14 +501,18 @@ export function AllocationPage(): JSX.Element {
                                             ? <span className="tag tag-on">已执行</span>
                                             : entry.status === "pending"
                                               ? <span className="tag tag-warn">待执行</span>
-                                              : <span className="tag">未执行</span>}
+                                              : entry.status === "revoked"
+                                                ? <span className="tag">已撤销</span>
+                                                : <span className="tag">未执行</span>}
                                         </td>
                                         <td>
                                           {entry.status === "executed"
                                             ? `${entry.date ?? "—"}${entry.shares !== null ? ` · ${formatNumber(entry.shares, 4)} 份` : ""}${entry.nav !== null ? ` · 净值 ${formatNumber(entry.nav, 4)}` : ""}`
                                             : entry.status === "pending"
                                               ? "等待自动补记"
-                                              : plan.autoExecute ? "计划已停用" : "自动生成已关闭"}
+                                              : entry.status === "revoked"
+                                                ? "已撤销，不再自动补记"
+                                                : plan.autoExecute ? "计划已停用" : "自动生成已关闭"}
                                         </td>
                                       </tr>
                                     ))}
@@ -526,7 +532,7 @@ export function AllocationPage(): JSX.Element {
               ) : (
                 <div className="detail-tab-panel" role="tabpanel">
                   <div className="tab-toolbar">
-                    <span>手动补录或期初持仓可以删除；定投计划自动生成的记录需要停用或删除计划后才会停止新增。</span>
+                    <span>手动、期初和定投生成的记录都可以删除或撤销；撤销定投记录后，该期不会再次自动补记。</span>
                     <div className="tab-toolbar-actions">
                       <button type="button" className="btn" disabled={!selectedFund || busy} onClick={() => { if (selectedFund) setDrawer({ mode: "opening", fundCode: selectedFund.code }); }}>
                         补记期初持仓
@@ -545,6 +551,7 @@ export function AllocationPage(): JSX.Element {
                         <tbody>
                           {selectedTransactions.map((tx) => {
                             const isOpening = tx.source === "opening";
+                            const isPlan = tx.source === "plan";
                             return (
                             <tr key={tx.id}>
                               <td>{tx.date}</td>
@@ -554,17 +561,20 @@ export function AllocationPage(): JSX.Element {
                               <td className="num">{formatNumber(tx.nav, 4)}</td>
                               <td>{isOpening ? "期初持仓" : tx.source === "plan" ? `定投${tx.scheduledDate ? ` ${tx.scheduledDate}` : ""}` : "手动"}{tx.platform ? ` · ${tx.platform}` : ""}</td>
                               <td>
-                                {tx.source !== "plan" && (
-                                  <button type="button" className="link-button danger" disabled={busy} onClick={() => setPendingDelete({
-                                    kind: "transaction",
-                                    id: tx.id,
-                                    title: isOpening ? "删除期初持仓" : "删除交易记录",
-                                    description: isOpening
+                                <button type="button" className="link-button danger" disabled={busy} onClick={() => setPendingDelete({
+                                  kind: "transaction",
+                                  id: tx.id,
+                                  title: isPlan ? "撤销定投记录" : isOpening ? "删除期初持仓" : "删除交易记录",
+                                  confirmLabel: isPlan ? "撤销" : "删除",
+                                  description: isPlan
+                                    ? `撤销 ${tx.scheduledDate ?? tx.date} 这期定投记录？撤销后该期不会再次自动补记，基金账本会重新计算。`
+                                    : isOpening
                                       ? "删除这条期初持仓记录？删除后会重新计算这只基金的份额和收益。"
                                       : `删除 ${tx.date} 的手动${tx.kind === "buy" ? "买入" : "卖出"}记录？删除后会重新计算这只基金的份额和收益。`,
-                                    successMessage: isOpening ? "期初持仓已删除，基金账本已重算" : "交易记录已删除，基金账本已重算",
-                                  })}>删除</button>
-                                )}
+                                  successMessage: isPlan
+                                    ? "定投记录已撤销，该期不会再次自动补记"
+                                    : isOpening ? "期初持仓已删除，基金账本已重算" : "交易记录已删除，基金账本已重算",
+                                })}>{isPlan ? "撤销" : "删除"}</button>
                               </td>
                             </tr>
                             );
@@ -598,7 +608,7 @@ export function AllocationPage(): JSX.Element {
         open={pendingDelete !== null}
         title={pendingDelete?.title ?? ""}
         description={pendingDelete?.description ?? ""}
-        confirmLabel="删除"
+  confirmLabel={pendingDelete?.confirmLabel ?? "删除"}
         busy={busy}
         onCancel={() => { if (!busy) setPendingDelete(null); }}
         onConfirm={() => void confirmDelete()}

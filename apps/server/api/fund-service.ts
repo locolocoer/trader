@@ -33,7 +33,7 @@ import {
   type FundPositionInput,
   type FundTransactionLike,
 } from "@trader/shared/fund";
-import { fundNavHistory, fundPlans, fundTransactions, funds, type FundPlanRow, type FundRow, type FundTransactionRow } from "../db/schema";
+import { fundNavHistory, fundPlanSkips, fundPlans, fundTransactions, funds, type FundPlanRow, type FundRow, type FundTransactionRow } from "../db/schema";
 import { getDb } from "./queries/connection";
 import { fetchFundProfile, fetchFullNavHistory, fetchRecentNav, type FundProfile, type FundNavSourcePoint } from "./fund-source";
 import { log } from "./lib/logger";
@@ -44,6 +44,7 @@ function buildPlanHistory(
   plan: FundPlan,
   executions: PlanExecution[],
   transactions: FundTransactionRow[],
+  revokedDates: Set<string>,
 ): { history: FundPlanHistoryEntry[]; historySummary: FundPlanHistorySummary } {
   const executedByScheduled = new Map<string, FundTransactionRow>();
   for (const tx of transactions) {
@@ -69,7 +70,7 @@ function buildPlanHistory(
         }
       : {
           scheduledDate: execution.scheduledDate,
-          status: dueStatus,
+          status: revokedDates.has(execution.scheduledDate) ? "revoked" : dueStatus,
           amount: plan.amount,
           shares: null,
           nav: null,
@@ -98,6 +99,7 @@ function buildPlanHistory(
     executedAmount: executed.reduce((sum, entry) => sum + entry.amount, 0),
     pendingCount: entries.filter((entry) => entry.status === "pending").length,
     skippedCount: entries.filter((entry) => entry.status === "skipped").length,
+    revokedCount: entries.filter((entry) => entry.status === "revoked").length,
     truncated: entries.length > PLAN_HISTORY_LIMIT,
   };
   return { history: entries.slice(0, PLAN_HISTORY_LIMIT), historySummary };
@@ -351,6 +353,11 @@ async function applyDuePlansForUser(userId: number, today: string): Promise<numb
   const existingKeys = new Set(existingRows
     .filter((row) => row.planId !== null && row.scheduledDate !== null)
     .map((row) => `${row.planId}|${row.scheduledDate}|${row.kind}`));
+  const skipRows = await db.select({
+    planId: fundPlanSkips.planId,
+    scheduledDate: fundPlanSkips.scheduledDate,
+  }).from(fundPlanSkips).where(eq(fundPlanSkips.userId, userId));
+  for (const row of skipRows) existingKeys.add(`${row.planId}|${row.scheduledDate}|buy`);
 
   const toInsert: (typeof fundTransactions.$inferInsert)[] = [];
   for (const plan of plans) {
@@ -429,9 +436,10 @@ export async function refreshFundData(userId: number): Promise<void> {
 export async function getFundDashboard(userId: number): Promise<FundDashboard> {
   const db = getDb();
   const today = shanghaiToday();
-  const [planRows, transactionRows] = await Promise.all([
+  const [planRows, transactionRows, skipRows] = await Promise.all([
     db.select().from(fundPlans).where(eq(fundPlans.userId, userId)).orderBy(fundPlans.id),
     db.select().from(fundTransactions).where(eq(fundTransactions.userId, userId)).orderBy(desc(fundTransactions.date), desc(fundTransactions.id)),
+    db.select().from(fundPlanSkips).where(eq(fundPlanSkips.userId, userId)),
   ]);
   const codes = [...new Set([...planRows.map((row) => row.fundCode), ...transactionRows.map((row) => row.fundCode)])];
   const fundRows = codes.length
@@ -492,13 +500,22 @@ export async function getFundDashboard(userId: number): Promise<FundDashboard> {
     ),
   ]));
   const fundInfoMap = new Map(fundInfos.map((fund) => [fund.code, fund]));
+  const revokedByPlan = new Map<number, Set<string>>();
+  for (const skip of skipRows) {
+    let dates = revokedByPlan.get(skip.planId);
+    if (!dates) {
+      dates = new Set<string>();
+      revokedByPlan.set(skip.planId, dates);
+    }
+    dates.add(skip.scheduledDate);
+  }
   const plans: FundPlanView[] = planRows.map((row) => {
     const plan = planRowToPlan(row);
     const fundInfo = fundInfoMap.get(plan.fundCode);
     const navByDate = indexNav(navByFund[plan.fundCode] ?? []);
     const executions = resolvePlanExecutions(plan, navByDate, today);
     const planTransactions = transactionRows.filter((tx) => tx.planId === plan.id && tx.scheduledDate !== null);
-    const { history, historySummary } = buildPlanHistory(plan, executions, planTransactions);
+    const { history, historySummary } = buildPlanHistory(plan, executions, planTransactions, revokedByPlan.get(plan.id) ?? new Set());
     const lastExecuted = transactionRows
       .filter((tx) => tx.planId === plan.id)
       .map((tx) => tx.date)
@@ -584,6 +601,7 @@ export async function createFundPlan(userId: number, input: FundPlanInput): Prom
       executedAmount: 0,
       pendingCount: 0,
       skippedCount: 0,
+      revokedCount: 0,
       truncated: false,
     },
   };
@@ -617,7 +635,9 @@ export async function updateFundPlan(userId: number, id: number, input: FundPlan
 }
 
 export async function deleteFundPlan(userId: number, id: number): Promise<void> {
-  await getDb().delete(fundPlans).where(and(eq(fundPlans.id, id), eq(fundPlans.userId, userId)));
+  const db = getDb();
+  await db.delete(fundPlanSkips).where(and(eq(fundPlanSkips.userId, userId), eq(fundPlanSkips.planId, id)));
+  await db.delete(fundPlans).where(and(eq(fundPlans.id, id), eq(fundPlans.userId, userId)));
 }
 
 export async function addManualFundTransaction(userId: number, input: FundManualTransactionInput): Promise<FundTransaction> {
@@ -714,7 +734,13 @@ export async function deleteManualFundTransaction(userId: number, id: number): P
   const [row] = await db.select().from(fundTransactions)
     .where(and(eq(fundTransactions.id, id), eq(fundTransactions.userId, userId))).limit(1);
   if (!row) throw new Error("交易记录不存在");
-  if (row.source === "plan") throw new Error("定投计划自动生成的记录不能单独删除，可停用计划");
+  if (row.source === "plan" && row.planId !== null && row.scheduledDate !== null) {
+    await db.insert(fundPlanSkips).ignore().values({
+      userId,
+      planId: row.planId,
+      scheduledDate: row.scheduledDate,
+    });
+  }
   await db.delete(fundTransactions).where(eq(fundTransactions.id, id));
 }
 

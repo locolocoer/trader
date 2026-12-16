@@ -105,3 +105,14 @@ CREATE TABLE IF NOT EXISTS `fund_transactions` (
   KEY `fund_tx_date_idx` (`date`),
   UNIQUE KEY `fund_tx_plan_schedule_unique` (`plan_id`, `scheduled_date`, `kind`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `fund_plan_skips` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `user_id` bigint unsigned NOT NULL,
+  `plan_id` bigint unsigned NOT NULL,
+  `scheduled_date` varchar(10) NOT NULL,
+  `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `fund_plan_skip_user_idx` (`user_id`),
+  UNIQUE KEY `fund_plan_skip_plan_date_unique` (`plan_id`, `scheduled_date`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

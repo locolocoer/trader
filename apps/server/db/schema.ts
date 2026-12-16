@@ -126,3 +126,17 @@ export const fundTransactions = mysqlTable("fund_transactions", {
 ]);
 
 export type FundTransactionRow = typeof fundTransactions.$inferSelect;
+
+/** 被撤销的定投期次；定时任务不会再为这些 planId + scheduledDate 补记买入。 */
+export const fundPlanSkips = mysqlTable("fund_plan_skips", {
+  id: serial("id").primaryKey(),
+  userId: bigint("user_id", { mode: "number", unsigned: true }).notNull(),
+  planId: bigint("plan_id", { mode: "number", unsigned: true }).notNull(),
+  scheduledDate: varchar("scheduled_date", { length: 10 }).notNull(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (table) => [
+  index("fund_plan_skip_user_idx").on(table.userId),
+  uniqueIndex("fund_plan_skip_plan_date_unique").on(table.planId, table.scheduledDate),
+]);
+
+export type FundPlanSkipRow = typeof fundPlanSkips.$inferSelect;

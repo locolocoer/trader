@@ -108,7 +108,7 @@ export type FundPlan = FundPlanInput & {
   updatedAt: string;
 };
 
-export type FundPlanHistoryStatus = "executed" | "pending" | "skipped";
+export type FundPlanHistoryStatus = "executed" | "pending" | "skipped" | "revoked";
 
 export type FundPlanHistoryEntry = {
   scheduledDate: string;
@@ -128,6 +128,7 @@ export type FundPlanHistorySummary = {
   executedAmount: number;
   pendingCount: number;
   skippedCount: number;
+  revokedCount: number;
   truncated: boolean;
 };
 
