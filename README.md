@@ -1,6 +1,6 @@
 # Trader
 
-一个后端、一个 Web 端、一个 Windows 桌面端的基金账本 / 定投 / 行情看盘平台。v2.0.0 起按“基金账本优先”重新实现，旧版 AI 助手、量化模拟盘、按资产桶登记和旧收益录入已从新界面移除，旧数据以只读方式保留。
+一个后端、一个 Web 端、一个 Windows 桌面端的基金账本 / 定投 / 行情看盘平台。v2 是全新软件：只从空的基金账本开始，旧版数据在升级前独立备份归档，不导入新软件。
 
 ```
                                       ┌──────────────────────────────┐
@@ -19,18 +19,26 @@
 | `apps/server` | 统一后端：Hono + tRPC + Drizzle + MariaDB；托管 Web 静态文件、更新基金净值、执行定投计划 |
 | `apps/web` | Web 端：React + Vite；用 HTTP 适配器接入共享界面 |
 | `apps/desktop` | Windows 桌面端：Electron + electron-vite + electron-updater；用 IPC 适配器接入共享界面 |
-| `packages/ui` | 新界面：侧边栏外壳、资产配置、定投计划、行情走势、旧数据、设置和登录组件 |
+| `packages/ui` | 界面：侧边栏外壳、资产配置、定投计划、行情走势、设置和登录组件 |
 | `packages/shared` | 数据契约（zod）、基金分类/净值/持仓/TWR 计算、图表指标、接口类型 |
 
-## 新系统功能
+## 功能
 
-- **资产配置**：保留沪深300、纳指100、标普500、标普红利低波50、其他科技、债券基金、黄金、现金八类；每只基金归属一个现有分类，分类下展开具体基金账户。每只基金都有自己的份额、成本、最新净值、持仓/已实现/累计收益、定投计划和交易流水。
+- **资产配置**：保留沪深300、纳指100、标普500、标普红利低波50、其他科技、债券基金、黄金、现金八类；每只基金归属一个现有分类，分类下展开具体基金账户。每只基金有自己的份额、成本、最新净值、持仓/已实现/累计收益、定投计划和交易流水。
 - **定投计划**：按 6 位基金代码设置每期金额和每日/每周/每月频率，选择归属分类；支持开始/结束日期、平台、备注、启用/停用、编辑和删除。
 - **自动记账**：后台每 30 分钟刷新基金净值并执行到期计划，按最新公布净值生成买入记录；重复执行不会重复买同一期。自动定投是账本记录，不会替你向基金平台下单。
 - **手动补录**：首次建仓、漏录或卖出可按日期补录买入/卖出；手动交易可在基金账本内删除，计划自动生成的记录不能单独删除。
 - **行情走势**：指数、ETF、波动率行情；日线历史、日内分时，MA20/MA50/MA200、RSI、MACD 指标和常用涨跌/回撤/年线偏离指标。
-- **旧数据只读**：旧版 `portfolio_states` 里的持仓和历史收益记录在「旧数据」页只读展示，不参与新的基金分类/定投计算，也不会被猜测成某只基金。
-- **已移除**：AI 交易助手、量化模拟盘、旧版按资产桶写入登记、旧版手工收益录入、旧版「今日执行」策略页面。旧数据库表和旧数据保留用于归档，但新系统不再写它们。
+- **设置**：账户、版本、数据与执行说明；桌面端带自动更新。
+
+新软件不再包含：AI 交易助手、量化模拟盘、旧版按资产桶登记、旧版手工收益录入、旧版「今日执行」策略页面，以及任何旧持仓/旧收益展示页面。
+
+## 全新数据与旧数据备份
+
+- 旧版数据在升级前通过备份脚本导出为 `.sql.gz` 归档，保存在服务器备份目录，并另存一份到本地备份目录。
+- 新软件使用全新的数据库结构：仅 `users`、`market_snapshots`、`funds`、`fund_nav_history`、`fund_plans`、`fund_transactions`。
+- `portfolio_states`、`quant_paper_states` 等旧表不保留在新库；旧软件代码、旧 API 和旧界面已移除。旧数据只在备份归档文件中，不参与运行，也不提供界面入口。
+- 首次登录会在新库自动创建当前口令账户；基金账本从空开始。
 
 ## 本地开发
 
@@ -40,7 +48,7 @@
 npm install
 
 # 后端：复制 apps/server/.env.example（或本地 .env）并配置 DATABASE_URL
-# 本地便携 MariaDB 3307 建表：
+# 本地便携 MariaDB 3307 建表（新库只含新软件表）：
 #   mariadb --skip-ssl -h 127.0.0.1 -P 3307 -u app -papp_local_pw nasdaq100 < apps/server/db/local-schema.sql
 npm run dev          # 后端(3000) + Web(5173，/api 代理到后端)
 
@@ -76,30 +84,30 @@ npm run package:desktop  # Windows NSIS 安装包（apps/desktop/dist）
 | `market.quotes` | 指数/ETF/债券/黄金的实时行情摘要 |
 | `market.history` | 指数和波动率的日线历史 |
 | `market.intraday` | 沪深300/纳指100/标普500/红利低波的日内分时 |
-| `legacy.get` | 旧版持仓与历史收益只读数据 |
 
-v1 的 `portfolio.save`、`quantPaper.*`、`intelligence.*`、`tradingAssistant.*`、`fund.importLegacy` 等接口不再暴露。
+旧版 `portfolio.*`、`quantPaper.*`、`intelligence.*`、`tradingAssistant.*`、`fund.importLegacy` 等接口已删除。
 
-## 数据库
+## 数据库建表
 
-- `apps/server/db/migrations/0001_fund_ledger.sql`：基金表、净值、计划、交易
-- `apps/server/db/migrations/0002_fund_allocation.sql`：基金所属现有分类
-- `apps/server/db/local-schema.sql`：本地新库全量建表
-
-旧表（`portfolio_states`、`quant_paper_states` 等）保留不删除；v2 只用 `legacy.get` 读取 `portfolio_states`。
+- `apps/server/db/local-schema.sql`：新软件完整建表（新库/本地开发）
+- `apps/server/db/migrations/0001_fund_ledger.sql`、`0002_fund_allocation.sql`：基金表历史迁移，保留备查
 
 ## 部署
 
-应用目录为 `/opt/nasdaq100`，部署 `apps/server/dist`（`boot.js` + `public/`）。升级前先备份数据库和旧 dist：
+应用目录为 `/opt/nasdaq100`，部署 `apps/server/dist`（`boot.js` + `public/`）。
+
+全新安装/清空旧版数据时，必须先备份数据库，再只重建下表；当前线上已按此流程完成并保留旧库备份。升级前先备份数据库和旧 dist：
 
 ```bash
 npm run build
-# 备份数据库与 dist 后，上传 apps/server/dist/ 到 /opt/nasdaq100/dist/
-# systemctl restart nasdaq100
+# 备份数据库与 dist 后：
+# 1) 上传 apps/server/dist/ 到 /opt/nasdaq100/dist/
+# 2) 在 nasdaq100 库执行干净的 local-schema.sql（或先备份后清空重建）
+# 3) systemctl restart nasdaq100
 ```
 
-`HOST=127.0.0.1`、`PORT=8899`，由 Caddy 反代 TLS。`apps/server/api/runtime.ts` 现在只启动基金净值/定投调度器（每 30 分钟一次，启动约 20 秒后首次执行）。
+`HOST=127.0.0.1`、`PORT=8899`，由 Caddy 反代 TLS。`apps/server/api/runtime.ts` 只启动基金净值/定投调度器（每 30 分钟一次，启动约 20 秒后首次执行）。
 
 ## 桌面端发布
 
-桌面端版本由 GitHub Actions 打包 Windows 安装包，并通过 electron-updater 自动更新。发版时打标签（例如 v2.0.0）。v2 后端移除了旧桌面 API，升级时应先发布 v2.0.0 安装包，或直接让已安装客户端完成自动更新后再切换后端。
+桌面端版本由 GitHub Actions 打包 Windows 安装包，并通过 electron-updater 自动更新。发版时打标签（例如 v2.1.0）。v2 后端移除了旧桌面 API，升级时应先发布 v2.1.0 安装包，或直接让已安装客户端完成自动更新后再切换后端。

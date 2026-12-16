@@ -49,7 +49,7 @@ export function SettingsPage({ user, version, updatePanel, onLoggedOut }: {
             <div><span>行情走势</span><strong>公开行情与指数历史数据</strong></div>
             <div><span>定投执行</span><strong>到期按公布净值生成买入记录</strong></div>
             <div><span>实际扣款</span><strong>仍需在基金平台自行设置或手动申购</strong></div>
-            <div><span>旧数据</span><strong>旧版登记数据只读保留，不参与基金账本</strong></div>
+            <div><span>旧版数据</span><strong>只做独立备份归档，不导入本软件</strong></div>
           </div>
         </section>
       </div>

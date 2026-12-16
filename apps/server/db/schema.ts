@@ -40,35 +40,6 @@ export const users = mysqlTable("users", {
 export type User = typeof users.$inferSelect;
 export type InsertUser = typeof users.$inferInsert;
 
-export const portfolioStates = mysqlTable("portfolio_states", {
-  id: serial("id").primaryKey(),
-  userId: bigint("user_id", { mode: "number", unsigned: true }).notNull().unique(),
-  payload: longtext("payload").notNull(),
-  revision: int("revision", { unsigned: true }).notNull().default(1),
-  createdAt: timestamp("created_at").notNull().defaultNow(),
-  updatedAt: timestamp("updated_at")
-    .notNull()
-    .defaultNow()
-    .$onUpdate(() => new Date()),
-});
-
-export type PortfolioState = typeof portfolioStates.$inferSelect;
-
-// 量化模拟盘与真实定投账本完全分表；payload支持新版双轨账户及旧版完整归档。
-export const quantPaperStates = mysqlTable("quant_paper_states", {
-  id: serial("id").primaryKey(),
-  userId: bigint("user_id", { mode: "number", unsigned: true }).notNull().unique(),
-  payload: longtext("payload").notNull(),
-  revision: int("revision", { unsigned: true }).notNull().default(1),
-  createdAt: timestamp("created_at").notNull().defaultNow(),
-  updatedAt: timestamp("updated_at")
-    .notNull()
-    .defaultNow()
-    .$onUpdate(() => new Date()),
-});
-
-export type QuantPaperStateRow = typeof quantPaperStates.$inferSelect;
-
 /**
  * 基金主数据：按 6 位基金代码识别一只基金，资产分类可细分到宽基/行业/债券/商品等。
  */

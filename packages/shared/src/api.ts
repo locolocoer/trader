@@ -8,7 +8,6 @@ import type {
   FundTransaction,
 } from "./contracts/fund";
 import type { IntradayPayload, MarketHistory, MarketHistoryAsset, MarketIntradayAsset, MarketQuotes } from "./contracts/market";
-import type { PortfolioPayload } from "./contracts/portfolio";
 
 export type SessionUser = {
   id: number;
@@ -17,12 +16,6 @@ export type SessionUser = {
   email?: string | null;
   avatar?: string | null;
   role?: string;
-};
-
-export type LegacySnapshot = {
-  payload: PortfolioPayload;
-  revision: number;
-  updatedAt: string;
 };
 
 /** Web 与桌面端各自实现这个接口；界面层只依赖接口，不依赖 tRPC 或 Electron。 */
@@ -42,6 +35,5 @@ export interface TraderApi {
   getMarketQuotes(): Promise<MarketQuotes>;
   getMarketHistory(asset: MarketHistoryAsset): Promise<MarketHistory>;
   getMarketIntraday(asset: MarketIntradayAsset): Promise<IntradayPayload>;
-  getLegacySnapshot(): Promise<LegacySnapshot | null>;
   openExternal?(url: string): Promise<void> | void;
 }

@@ -179,7 +179,6 @@ input[type="checkbox"] { width: 14px; height: 14px; flex: 0 0 14px; }
 .data-table td:first-child { color: var(--text-primary); }
 .table-foot { padding-top: 8px; color: var(--text-muted); font-size: 10.5px; text-align: right; }
 .fund-account-tx { max-height: 260px; overflow-y: auto; }
-.legacy-table { max-height: 300px; overflow-y: auto; }
 
 /* Allocation */
 .fund-category-list { display: flex; flex-direction: column; gap: 11px; }
@@ -281,10 +280,7 @@ input[type="checkbox"] { width: 14px; height: 14px; flex: 0 0 14px; }
 .chart-empty, .chart-loading { padding: 28px 0; text-align: center; color: var(--text-muted); font-size: 11.5px; }
 .chart-loading { padding: 52px 0; }
 
-/* Legacy / settings */
-.details-summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; cursor: pointer; list-style: none; padding: 2px 0; color: var(--text-secondary); font-size: 11.5px; }
-.details-summary::-webkit-details-marker { display: none; }
-.details-summary strong { color: var(--text-primary); font-size: 13px; }
+/* Settings */
 .setting-list { display: flex; flex-direction: column; gap: 0; }
 .setting-list > div { display: flex; align-items: baseline; justify-content: space-between; gap: 18px; padding: 9px 0; border-bottom: 1px solid rgba(255, 255, 255, .055); }
 .setting-list > div:last-child { border-bottom: none; }

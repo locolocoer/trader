@@ -596,11 +596,6 @@ export async function setFundAllocation(code: string, allocationKey: FundAllocat
   await getDb().update(funds).set({ allocationKey }).where(eq(funds.code, code));
 }
 
-/**
- * 把旧版某个分类下尚未拆分到基金的金额转入一只基金账本。
- * 同时减少旧版分类桶里的余额，并增加基金买入记录，分类合计保持不变。
- */
-
 export async function refreshAllFundData(): Promise<void> {
   await refreshFundsAndPlans(null);
 }

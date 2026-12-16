@@ -90,6 +90,5 @@ export const webApi: TraderApi = {
   getMarketQuotes: () => trpcQuery<MarketQuotes>("market.quotes"),
   getMarketHistory: (asset: MarketHistoryAsset) => trpcQuery<MarketHistory>("market.history", { asset }),
   getMarketIntraday: (asset: MarketIntradayAsset) => trpcQuery<IntradayPayload>("market.intraday", { asset }),
-  getLegacySnapshot: () => trpcQuery("legacy.get"),
   openExternal: (url: string) => { window.open(url, "_blank", "noopener,noreferrer"); },
 };

@@ -43,6 +43,5 @@ export const desktopApi: TraderApi = {
   getMarketQuotes: () => backend.query("market.quotes") as Promise<MarketQuotes>,
   getMarketHistory: (asset: MarketHistoryAsset) => backend.query("market.history", { asset }) as Promise<MarketHistory>,
   getMarketIntraday: (asset: MarketIntradayAsset) => backend.query("market.intraday", { asset }) as Promise<IntradayPayload>,
-  getLegacySnapshot: () => backend.query("legacy.get") as ReturnType<TraderApi["getLegacySnapshot"]>,
   openExternal: async (url: string) => { await window.api.app.openExternal(url); },
 };
