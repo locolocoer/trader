@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, Menu, shell } from 'electron'
+import { app, BrowserWindow, ipcMain, Menu, session, shell } from 'electron'
 import path from 'node:path'
 import fs from 'node:fs'
 
@@ -34,6 +34,25 @@ function persist(): void {
   }
 }
 
+async function restoreSessionCookie(): Promise<void> {
+  if (!cookie) return
+  const match = /^kimi_sid=(.+)$/.exec(cookie)
+  if (!match) return
+  try {
+    await session.defaultSession.cookies.set({
+      url: `${SITE}/`,
+      name: COOKIE_NAME,
+      value: match[1],
+      path: '/',
+      secure: true,
+      httpOnly: true,
+      sameSite: 'no_restriction'
+    })
+  } catch {
+    // 忽略
+  }
+}
+
 interface WindowState {
   width?: number
   height?: number
@@ -65,6 +84,12 @@ function saveWindowState(): void {
   }
 }
 
+/** 用 Chromium 网络栈请求线上接口：自动走系统代理、系统证书库，避免 Node fetch 的 TLS/代理差异 */
+async function chromiumFetch(url: string, init: RequestInit): Promise<Response> {
+  const ses = session.defaultSession
+  return ses.fetch(url, { ...init, credentials: 'include' })
+}
+
 async function siteRequest(
   apiPath: string,
   options: { method?: string; input?: unknown } = {},
@@ -88,9 +113,11 @@ async function siteRequest(
   const timer = setTimeout(() => controller.abort(), 90_000)
   let response: Response
   try {
-    response = await fetch(url, { method, headers, body, signal: controller.signal })
+    response = await chromiumFetch(url, { method, headers, body, signal: controller.signal })
   } catch (error) {
-    throw new Error(`网络请求失败：${error instanceof Error ? error.message : String(error)}`)
+    const cause = (error as { cause?: { code?: string; message?: string } })?.cause
+    const detail = cause?.code || cause?.message || (error instanceof Error ? error.message : String(error))
+    throw new Error(`网络请求失败：${detail}（代理/证书或网络不可达）`)
   } finally {
     clearTimeout(timer)
   }
@@ -194,11 +221,18 @@ function registerIpc(): void {
   })
 
   ipcMain.handle('backend:login', async (_event, password: string) => {
-    const response = await fetch(`${SITE}/api/local/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({ password })
-    })
+    let response: Response
+    try {
+      response = await chromiumFetch(`${SITE}/api/local/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ password })
+      })
+    } catch (error) {
+      const cause = (error as { cause?: { code?: string; message?: string } })?.cause
+      const detail = cause?.code || cause?.message || (error instanceof Error ? error.message : String(error))
+      throw new Error(`网络请求失败：${detail}（代理/证书或网络不可达）`)
+    }
     const text = await response.text()
     let json: { ok?: boolean; error?: string } = {}
     try {
@@ -218,6 +252,19 @@ function registerIpc(): void {
     if (!match) throw new Error('登录响应未返回会话 cookie')
     cookie = `${COOKIE_NAME}=${match[1]}`
     persist()
+    try {
+      await session.defaultSession.cookies.set({
+        url: `${SITE}/`,
+        name: COOKIE_NAME,
+        value: match[1],
+        path: '/',
+        secure: true,
+        httpOnly: true,
+        sameSite: 'no_restriction'
+      })
+    } catch {
+      // 忽略
+    }
     return true
   })
 
@@ -229,6 +276,11 @@ function registerIpc(): void {
     }
     cookie = ''
     persist()
+    try {
+      await session.defaultSession.cookies.remove(`${SITE}/`, COOKIE_NAME)
+    } catch {
+      // 忽略
+    }
     return true
   })
 
@@ -262,9 +314,10 @@ if (!gotLock) {
     }
   })
 
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
     Menu.setApplicationMenu(null)
     loadCookie()
+    await restoreSessionCookie()
     registerIpc()
     createWindow()
   })
