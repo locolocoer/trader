@@ -11,13 +11,13 @@ export const api = {
   session: (): Promise<{ authenticated: boolean; user: SessionUser | null }> =>
     backend.session() as Promise<{ authenticated: boolean; user: SessionUser | null }>,
   getPortfolio: (): Promise<PortfolioSnapshot | null> =>
-    backend.query('portfolio.get') as Promise<PortfolioSnapshot | null>,
+    backend.query('/api/trpc/portfolio.get') as Promise<PortfolioSnapshot | null>,
   savePortfolio: (payload: PortfolioPayload, expectedRevision: number): Promise<{ status: 'saved' | 'conflict'; snapshot?: PortfolioSnapshot | null }> =>
-    backend.mutate('portfolio.save', { expectedRevision, payload }) as Promise<{ status: 'saved' | 'conflict'; snapshot?: PortfolioSnapshot | null }>,
-  getQuotes: (): Promise<MarketQuotes> => backend.query('market.quotes') as Promise<MarketQuotes>,
-  getHistory: (asset: string): Promise<MarketHistory> => backend.query('market.history', { asset }) as Promise<MarketHistory>,
-  getIntraday: (asset: string): Promise<IntradayPayload> => backend.query('market.intraday', { asset }) as Promise<IntradayPayload>,
-  getPaper: (): Promise<PaperDashboard> => backend.query('quantPaper.dashboard') as Promise<PaperDashboard>,
+    backend.mutate('/api/trpc/portfolio.save', { expectedRevision, payload }) as Promise<{ status: 'saved' | 'conflict'; snapshot?: PortfolioSnapshot | null }>,
+  getQuotes: (): Promise<MarketQuotes> => backend.query('/api/trpc/market.quotes') as Promise<MarketQuotes>,
+  getHistory: (asset: string): Promise<MarketHistory> => backend.query('/api/trpc/market.history', { asset }) as Promise<MarketHistory>,
+  getIntraday: (asset: string): Promise<IntradayPayload> => backend.query('/api/trpc/market.intraday', { asset }) as Promise<IntradayPayload>,
+  getPaper: (): Promise<PaperDashboard> => backend.query('/api/trpc/quantPaper.dashboard') as Promise<PaperDashboard>,
   openExternal: (url: string): Promise<boolean> => window.api.app.openExternal(url)
 }
 
@@ -34,6 +34,13 @@ export const percent = (value: number, signed = true, digits = 2): string => {
   if (!Number.isFinite(value)) return '—'
   const sign = signed && value > 0 ? '+' : value < 0 ? '−' : ''
   return `${sign}${Math.abs(value * 100).toFixed(digits)}%`
+}
+
+/** 线上行情接口的涨跌幅 / 回撤 / 偏离已经是百分数（例如 -1.28 表示 -1.28%），不能再乘 100 */
+export const percentPoints = (value: number, signed = true, digits = 2): string => {
+  if (!Number.isFinite(value)) return '—'
+  const sign = signed && value > 0 ? '+' : value < 0 ? '−' : ''
+  return `${sign}${Math.abs(value).toFixed(digits)}%`
 }
 
 export const pnlClass = (value: number): string => (value > 0 ? 'positive' : value < 0 ? 'negative' : '')

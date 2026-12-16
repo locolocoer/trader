@@ -2,7 +2,7 @@ import type { JSX } from 'react'
 import type { ExecutionAssetKey, MarketQuotes, PortfolioPayload, PortfolioSnapshot } from '../lib/types'
 import { ASSET_LABELS, ASSET_COLORS, TARGETS } from '../lib/types'
 import { calculateMonthlyBaseContributions, subtractMonthlyNetFlows, type ExecutionValues } from '../lib/strategy'
-import { money, percent, pnlClass, signedMoney } from '../lib/api'
+import { money, percentPoints, pnlClass, signedMoney } from '../lib/api'
 
 function emptyExecution(): ExecutionValues {
   return { csi300: 0, nasdaq: 0, sp500: 0, dividend: 0, tech: 0, bond: 0, gold: 0 }
@@ -168,7 +168,7 @@ export default function TodayPage({ snapshot, quotes, quotesError }: {
               <div className="quote-card" key={key}>
                 <span className="quote-label">{key === 'csi300' ? '沪深300' : key === 'nasdaq' ? 'QQQ' : key === 'sp500' ? 'SPY' : key === 'dividend' ? '红利低波50' : key === 'bond' ? '国债ETF' : key === 'gold' ? '黄金ETF' : q.label}</span>
                 <strong>{q.price.toFixed(key === 'csi300' ? 2 : 3)}</strong>
-                <span className={pnlClass(q.changePercent)}>{q.changePercent > 0 ? '+' : ''}{q.changePercent.toFixed(2)}%</span>
+                <span className={pnlClass(q.changePercent)}>{percentPoints(q.changePercent)}</span>
                 <small>{q.quoteTime}</small>
               </div>
             )) : <div className="muted">加载中…</div>}

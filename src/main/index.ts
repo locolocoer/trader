@@ -6,10 +6,6 @@ import fs from 'node:fs'
 const SITE = 'https://fdx.flyingfry.cn'
 const COOKIE_NAME = 'kimi_sid'
 
-// 有些网络/代理环境下系统 DNS 无法解析本站域名（浏览器开了安全 DNS 时可打开），
-// 给 Chromium 网络栈加一条静态解析，保证 API 请求不依赖系统 DNS。
-app.commandLine.appendSwitch('host-resolver-rules', 'MAP fdx.flyingfry.cn 154.9.255.147')
-
 interface AppState {
   cookie?: string
 }
@@ -23,6 +19,12 @@ interface SimpleResponse {
 
 let mainWindow: BrowserWindow | null = null
 let cookie = ''
+
+function debugLog(message: string): void {
+  const file = process.env.ND_DEBUG_LOG
+  if (!file) return
+  try { fs.appendFileSync(file, `${new Date().toISOString()} ${message}\n`) } catch { /* 忽略 */ }
+}
 
 function stateFile(): string {
   return path.join(app.getPath('userData'), 'state.json')
@@ -164,7 +166,11 @@ async function siteRequest(
   options: { method?: string; input?: unknown } = {},
 ): Promise<unknown> {
   const { method = 'GET', input } = options
-  let url = `${SITE}${apiPath}`
+  // 允许调用方传 'portfolio.get' 这样的 tRPC 方法名，也允许传完整 '/api/trpc/portfolio.get'
+  const normalizedPath = apiPath.startsWith('/')
+    ? apiPath
+    : `/api/trpc/${apiPath}`
+  let url = `${SITE}${normalizedPath}`
   const headers: Record<string, string> = { Accept: 'application/json' }
 
   let body: string | undefined
@@ -418,7 +424,9 @@ function registerIpc(): void {
   })
 }
 
+debugLog('main loaded; packaged=' + app.isPackaged)
 const gotLock = app.requestSingleInstanceLock()
+debugLog('gotLock=' + gotLock)
 if (!gotLock) {
   app.quit()
 } else {
@@ -430,12 +438,14 @@ if (!gotLock) {
   })
 
   app.whenReady().then(async () => {
+    debugLog('whenReady')
     Menu.setApplicationMenu(null)
     loadCookie()
     await restoreSessionCookie()
     setupAutoUpdater()
     registerIpc()
     createWindow()
+    debugLog('window created')
     if (app.isPackaged) {
       setTimeout(() => { void checkForUpdatesNow() }, 5000)
       setInterval(() => { void checkForUpdatesNow() }, 6 * 60 * 60 * 1000)

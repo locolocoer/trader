@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type JSX } from 'react'
 import type { IntradayPayload, MarketHistory } from '../lib/types'
 import { LineChart } from '../components/Charts'
-import { api, percent, pnlClass, shortDate } from '../lib/api'
+import { api, percentPoints, pnlClass, shortDate } from '../lib/api'
 
 const ASSETS: { key: string; name: string }[] = [
   { key: 'csi300', name: '沪深300' },
@@ -109,15 +109,15 @@ export default function ChartPage(): JSX.Element {
         {quote && (
           <div className="quote-strip">
             <div><span>最新</span><strong>{quote.price.toFixed(2)}</strong></div>
-            <div><span>涨跌</span><strong className={pnlClass(quote.changePercent)}>{percent(quote.changePercent / 100)}</strong></div>
+            <div><span>涨跌</span><strong className={pnlClass(quote.changePercent)}>{percentPoints(quote.changePercent)}</strong></div>
             {isIntradayView && intraday?.previousClose && (
               <div><span>昨收</span><strong>{intraday.previousClose.toFixed(2)}</strong></div>
             )}
             {!isIntradayView && history && (
               <>
-                <div><span>近1年涨跌</span><strong className={pnlClass(history.return1y ?? 0)}>{history.return1y === undefined ? '—' : percent(history.return1y)}</strong></div>
+                <div><span>近1年涨跌</span><strong className={pnlClass(history.return1y ?? 0)}>{history.return1y === undefined ? '—' : percentPoints(history.return1y)}</strong></div>
                 <div><span>区间高点回撤</span><strong className="negative">{history.drawdown === undefined ? '—' : `−${history.drawdown.toFixed(2)}%`}</strong></div>
-                <div><span>200日偏离</span><strong>{history.ma200Deviation === undefined ? '—' : percent(history.ma200Deviation)}</strong></div>
+                <div><span>200日偏离</span><strong>{history.ma200Deviation === undefined ? '—' : percentPoints(history.ma200Deviation)}</strong></div>
               </>
             )}
             <div className="quote-time"><span>行情时间</span><strong>{quote.quoteTime}</strong></div>
