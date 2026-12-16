@@ -2,11 +2,11 @@
 
 本目录是 monorepo 的桌面端（`apps/desktop`），与 Web 端共用同一个后端、同一份账户数据，以及 `packages/ui` 的新界面。
 
-- 界面：无边框标题栏、深色圆角侧边栏、卡片式页面（参考音频播放器风格）
+- 界面：无边框标题栏、浅色优先的 Apple HIG 风格侧边栏与卡片式页面；可在设置中切换浅色、深色或跟随系统
 - 登录：网站口令换取会话 cookie，保存在本机 Electron 用户目录，不保存口令
 - 数据：通过主进程 `net.request` 调用线上统一后端，支持系统代理与证书
 - 页面：资产配置、收益分析、行情走势、设置。定投计划在资产配置工作台中收进每只基金的账本
-- 自动更新：electron-updater 监听 GitHub Release（`locolocoer/trader`），启动 5 秒后检查、之后每 6 小时，下载完成后可立即重启安装
+- 自动更新：electron-updater 优先读取阿里云 OSS 更新源（`fryappstore/nasdaq100/`），失败时自动回退到 GitHub Release（`locolocoer/trader`），启动 5 秒后检查、之后每 6 小时，下载完成后可立即重启安装
 - 本地联调：设置环境变量 `TRADER_API_BASE=http://127.0.0.1:3000` 可指向本地后端；发布默认使用 `https://fdx.flyingfry.cn`
 
 新软件不包含旧版数据：旧版 AI 助手、量化模拟盘、按资产桶登记和旧数据查看页面都已移除；旧数据只在备份归档中。

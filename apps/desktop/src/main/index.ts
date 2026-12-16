@@ -5,6 +5,8 @@ import fs from 'node:fs'
 
 // 默认连接线上统一后端；本地联调可通过 TRADER_API_BASE=http://127.0.0.1:3000 覆盖。
 const SITE = (process.env.TRADER_API_BASE || 'https://fdx.flyingfry.cn').replace(/\/+$/, '')
+// 国内优先走阿里云 OSS 更新源；目录需与 .github/workflows/main.yml 的上传路径一致。
+const OSS_UPDATE_URL = 'https://fryappstore.oss-cn-beijing.aliyuncs.com/nasdaq100/'
 const SECURE_COOKIE = SITE.startsWith('https://')
 const COOKIE_NAME = 'kimi_sid'
 
@@ -276,15 +278,27 @@ interface UpdateStatus {
 }
 
 let updateStatus: UpdateStatus = { state: 'idle' }
+let currentFeed: 'oss' | 'github' = 'oss'
 
 function sendUpdateStatus(status: UpdateStatus): void {
   updateStatus = status
   mainWindow?.webContents.send('update:status', status)
 }
 
+function useOssFeed(): void {
+  currentFeed = 'oss'
+  autoUpdater.setFeedURL({ provider: 'generic', url: OSS_UPDATE_URL })
+}
+
+function useGitHubFeed(): void {
+  currentFeed = 'github'
+  autoUpdater.setFeedURL({ provider: 'github', owner: 'locolocoer', repo: 'trader' })
+}
+
 function setupAutoUpdater(): void {
   autoUpdater.autoDownload = true
   autoUpdater.autoInstallOnAppQuit = true
+  useOssFeed()
   autoUpdater.on('checking-for-update', () => sendUpdateStatus({ state: 'checking' }))
   autoUpdater.on('update-available', (info) => sendUpdateStatus({ state: 'available', version: info.version }))
   autoUpdater.on('update-not-available', (info) => sendUpdateStatus({ state: 'not-available', version: info.version }))
@@ -294,7 +308,18 @@ function setupAutoUpdater(): void {
     message: `${(progress.transferred / 1048576).toFixed(1)}/${(progress.total / 1048576).toFixed(1)} MB`
   }))
   autoUpdater.on('update-downloaded', (info) => sendUpdateStatus({ state: 'downloaded', version: info.version }))
-  autoUpdater.on('error', (error) => sendUpdateStatus({ state: 'error', message: error instanceof Error ? error.message : String(error) }))
+  autoUpdater.on('error', (error) => {
+    const message = error instanceof Error ? error.message : String(error)
+    if (currentFeed === 'oss') {
+      debugLog(`[Updater] OSS 更新源失败，回退到 GitHub：${message}`)
+      useGitHubFeed()
+      void autoUpdater.checkForUpdates().catch(() => {
+        // GitHub 的错误由下一次 error 事件上报，避免覆盖回退检查的状态。
+      })
+      return
+    }
+    sendUpdateStatus({ state: 'error', message })
+  })
 }
 
 async function checkForUpdatesNow(): Promise<UpdateStatus> {
@@ -303,9 +328,14 @@ async function checkForUpdatesNow(): Promise<UpdateStatus> {
     sendUpdateStatus(status)
     return status
   }
+  const feedAtStart = currentFeed
   try {
     await autoUpdater.checkForUpdates()
   } catch (error) {
+    if (feedAtStart === 'oss' && currentFeed === 'github') {
+      // error 事件已开始回退 GitHub，别用 OSS 的旧错误覆盖回退状态。
+      return updateStatus
+    }
     sendUpdateStatus({ state: 'error', message: error instanceof Error ? error.message : String(error) })
   }
   return updateStatus

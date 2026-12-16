@@ -112,6 +112,37 @@ jobs:
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
+        continue-on-error: true
         with:
           files: artifacts/**
           generate_release_notes: true
+
+      - name: Upload to Aliyun OSS
+        env:
+          OSS_ACCESS_KEY_ID: ${{ secrets.OSS_ACCESS_KEY_ID }}
+          OSS_ACCESS_KEY_SECRET: ${{ secrets.OSS_ACCESS_KEY_SECRET }}
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 https://gosspublic.alicdn.com/ossutil/1.7.18/ossutil64 -o ossutil
+          chmod +x ossutil
+          ./ossutil config -e oss-cn-beijing.aliyuncs.com -i "$OSS_ACCESS_KEY_ID" -k "$OSS_ACCESS_KEY_SECRET"
+          VERSION="${GITHUB_REF_NAME#v}"
+          mkdir -p upload-oss "upload-oss/v${VERSION}"
+          # Flatten downloaded artifacts, keep latest*.yml at the feed root, and archive binaries under vX.Y.Z/.
+          while IFS= read -r f; do
+            case "$(basename "$f")" in
+              latest*.yml) cp "$f" upload-oss/ ;;
+              *) cp "$f" "upload-oss/v${VERSION}/" ;;
+            esac
+          done < <(find artifacts -type f)
+          test -f upload-oss/latest.yml
+          for yml in upload-oss/latest*.yml; do
+            [ -f "$yml" ] || continue
+            sed -i -E "s#(url|path): #\1: v${VERSION}/#" "$yml"
+          done
+          ./ossutil cp -rf upload-oss/ oss://fryappstore/nasdaq100/
+          # Verify the public feed and installer are reachable by electron-updater.
+          curl -fsSL "https://fryappstore.oss-cn-beijing.aliyuncs.com/nasdaq100/latest.yml" -o /tmp/latest-oss.yml
+          grep -q "version: ${VERSION}" /tmp/latest-oss.yml
+          grep -q "v${VERSION}/" /tmp/latest-oss.yml
+          curl -fsSI "https://fryappstore.oss-cn-beijing.aliyuncs.com/nasdaq100/v${VERSION}/Nasdaq100-Desktop-Setup-${VERSION}.exe" > /dev/null

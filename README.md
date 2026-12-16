@@ -118,3 +118,5 @@ npm run build
 ## 桌面端发布
 
 桌面端版本由 GitHub Actions 打包 Windows 安装包，并通过 electron-updater 自动更新。发版时打标签（例如 v2.2.0）。
+
+发布时安装包会同时上传到 GitHub Release 和阿里云 OSS（`oss://fryappstore/nasdaq100/`）。客户端优先读取 `https://fryappstore.oss-cn-beijing.aliyuncs.com/nasdaq100/latest.yml`，OSS 不可用时自动回退到 GitHub Release。OSS 目录中 `latest.yml` 固定在根目录，安装包和 blockmap 放在 `vX.Y.Z/` 子目录；CI 使用仓库 Secrets 中的 `OSS_ACCESS_KEY_ID` 和 `OSS_ACCESS_KEY_SECRET` 上传。
