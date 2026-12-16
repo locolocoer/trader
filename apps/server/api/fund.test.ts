@@ -6,6 +6,7 @@ import {
   inferFundAssetClass,
   listPlanScheduledDates,
   resolvePlanExecutions,
+  resolvePendingPlanDates,
   type FundTransactionLike,
 } from "@trader/shared/fund";
 import { parsePingzhongData } from "./fund-source";
@@ -59,6 +60,28 @@ describe("定投计划日期解析", () => {
       id: 3, frequency: "daily", startDate: "2026-12-14", endDate: null, weekday: null, dayOfMonth: null,
     }, { "2026-12-11": 1, "2026-12-14": 2, "2026-12-15": 3 }, "2026-12-15");
     expect(executions.map((item) => item.date)).toEqual(["2026-12-14", "2026-12-15"]);
+  });
+
+  it("到期但净值未公布的期次进入份额待确认", () => {
+    const monthly = resolvePendingPlanDates({
+      frequency: "monthly", startDate: "2026-12-01", endDate: null, weekday: null, dayOfMonth: 17,
+    }, { "2026-12-16": 1 }, "2026-12-17");
+    expect(monthly).toEqual(["2026-12-17"]);
+
+    const weekly = resolvePendingPlanDates({
+      frequency: "weekly", startDate: "2026-12-14", endDate: null, weekday: 1, dayOfMonth: null,
+    }, { "2026-12-14": 1 }, "2026-12-21");
+    expect(weekly).toEqual(["2026-12-21"]);
+  });
+
+  it("每日计划只按工作日生成待确认期次，周末不算", () => {
+    const plan = {
+      frequency: "daily" as const, startDate: "2026-12-14", endDate: null, weekday: null, dayOfMonth: null,
+    };
+    expect(resolvePendingPlanDates(plan, { "2026-12-15": 1 }, "2026-12-18"))
+      .toEqual(["2026-12-16", "2026-12-17", "2026-12-18"]);
+    expect(resolvePendingPlanDates(plan, { "2026-12-15": 1 }, "2026-12-19"))
+      .toEqual(["2026-12-16", "2026-12-17", "2026-12-18"]);
   });
 });
 

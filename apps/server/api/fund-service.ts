@@ -13,6 +13,7 @@ import {
   type FundOpeningPositionsInput,
   type FundPerformancePoint,
   type FundPerformanceSummary,
+  type FundPendingOrder,
   type FundPlan,
   type FundPlanHistoryEntry,
   type FundPlanHistorySummary,
@@ -29,12 +30,24 @@ import {
   indexNav,
   nextPlanDate,
   resolvePlanExecutions,
+  resolvePendingPlanDates,
   type FundNavPoint,
   type PlanExecution,
   type FundPositionInput,
   type FundTransactionLike,
 } from "@trader/shared/fund";
-import { fundNavHistory, fundPlanSkips, fundPlans, fundTransactions, funds, type FundPlanRow, type FundRow, type FundTransactionRow } from "../db/schema";
+import {
+  fundNavHistory,
+  fundPlanPendingOrders,
+  fundPlanSkips,
+  fundPlans,
+  fundTransactions,
+  funds,
+  type FundPlanPendingOrderRow,
+  type FundPlanRow,
+  type FundRow,
+  type FundTransactionRow,
+} from "../db/schema";
 import { getDb } from "./queries/connection";
 import { fetchFundProfile, fetchFullNavHistory, fetchRecentNav, type FundProfile, type FundNavSourcePoint } from "./fund-source";
 import { log } from "./lib/logger";
@@ -47,6 +60,7 @@ function buildPlanHistory(
   executions: PlanExecution[],
   transactions: FundTransactionRow[],
   revokedDates: Set<string>,
+  pendingOrders: FundPlanPendingOrderRow[],
 ): { history: FundPlanHistoryEntry[]; historySummary: FundPlanHistorySummary } {
   const executedByScheduled = new Map<string, FundTransactionRow>();
   for (const tx of transactions) {
@@ -56,8 +70,22 @@ function buildPlanHistory(
   }
   const entries: FundPlanHistoryEntry[] = [];
   const seen = new Set<string>();
+  for (const order of pendingOrders) {
+    if (executedByScheduled.has(order.scheduledDate)) continue;
+    seen.add(order.scheduledDate);
+    entries.push({
+      scheduledDate: order.scheduledDate,
+      status: "confirming",
+      amount: order.amount,
+      shares: null,
+      nav: null,
+      date: null,
+      transactionId: null,
+    });
+  }
   const dueStatus = plan.enabled && plan.autoExecute ? "pending" : "skipped";
   for (const execution of executions) {
+    if (seen.has(execution.scheduledDate)) continue;
     seen.add(execution.scheduledDate);
     const tx = executedByScheduled.get(execution.scheduledDate);
     entries.push(tx
@@ -95,10 +123,16 @@ function buildPlanHistory(
   }
   entries.sort((a, b) => b.scheduledDate.localeCompare(a.scheduledDate));
   const executed = entries.filter((entry) => entry.status === "executed");
+  const confirming = entries.filter((entry) => entry.status === "confirming");
+  const executedAmount = executed.reduce((sum, entry) => sum + entry.amount, 0);
+  const confirmingAmount = confirming.reduce((sum, entry) => sum + entry.amount, 0);
   const historySummary: FundPlanHistorySummary = {
     total: entries.length,
     executedCount: executed.length,
-    executedAmount: executed.reduce((sum, entry) => sum + entry.amount, 0),
+    executedAmount,
+    confirmingCount: confirming.length,
+    confirmingAmount,
+    investedAmount: executedAmount + confirmingAmount,
     pendingCount: entries.filter((entry) => entry.status === "pending").length,
     skippedCount: entries.filter((entry) => entry.status === "skipped").length,
     revokedCount: entries.filter((entry) => entry.status === "revoked").length,
@@ -172,6 +206,23 @@ function transactionRowToTransaction(row: FundTransactionRow): FundTransaction {
     source: row.source === "plan" ? "plan" : row.source === "opening" ? "opening" : "manual",
     createdAt: iso(row.createdAt) ?? new Date(0).toISOString(),
   };
+}
+
+function pendingOrderRowToPendingOrder(row: FundPlanPendingOrderRow): FundPendingOrder {
+  return {
+    id: row.id,
+    planId: row.planId,
+    fundCode: row.fundCode,
+    scheduledDate: row.scheduledDate,
+    amount: row.amount,
+    platform: row.platform,
+    note: row.note,
+    createdAt: iso(row.createdAt) ?? new Date(0).toISOString(),
+  };
+}
+
+function dateAfter(date: string, days = 1): string {
+  return new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 }
 
 function navPointsFromRows(rows: { date: string; nav: number }[]): FundNavPoint[] {
@@ -341,11 +392,13 @@ function zeroFundPosition(fund: FundInfo, navPoint: FundNavPoint | undefined): F
 
 async function applyDuePlansForUser(userId: number, today: string): Promise<number> {
   const db = getDb();
-  const plans = (await db.select().from(fundPlans).where(eq(fundPlans.userId, userId)))
+  const planRows = await db.select().from(fundPlans).where(eq(fundPlans.userId, userId));
+  const plans = planRows
     .filter((row) => Boolean(row.enabled) && Boolean(row.autoExecute))
     .map(planRowToPlan);
-  if (!plans.length) return 0;
-  const codes = [...new Set(plans.map((plan) => plan.fundCode))];
+  const pendingRows = await db.select().from(fundPlanPendingOrders).where(eq(fundPlanPendingOrders.userId, userId));
+  const codes = [...new Set([...planRows.map((row) => row.fundCode), ...pendingRows.map((row) => row.fundCode)])];
+  if (!codes.length) return 0;
   const { navByFund } = await navByFundForCodes(codes);
   const existingRows = await db.select({
     planId: fundTransactions.planId,
@@ -361,7 +414,26 @@ async function applyDuePlansForUser(userId: number, today: string): Promise<numb
   }).from(fundPlanSkips).where(eq(fundPlanSkips.userId, userId));
   for (const row of skipRows) existingKeys.add(`${row.planId}|${row.scheduledDate}|buy`);
 
+  const pendingToConfirm: { order: FundPlanPendingOrderRow; date: string; nav: number }[] = [];
+  const pendingToCleanup: FundPlanPendingOrderRow[] = [];
+  for (const order of pendingRows) {
+    const key = `${order.planId}|${order.scheduledDate}|buy`;
+    const navByDate = indexNav(navByFund[order.fundCode] ?? []);
+    const navDates = Object.keys(navByDate)
+      .filter((date) => Number.isFinite(navByDate[date]) && navByDate[date] > 0)
+      .sort();
+    const effective = navDates.find((date) => date >= order.scheduledDate && date <= today);
+    if (existingKeys.has(key)) {
+      pendingToCleanup.push(order);
+      existingKeys.add(key);
+      continue;
+    }
+    existingKeys.add(key);
+    if (effective) pendingToConfirm.push({ order, date: effective, nav: navByDate[effective] });
+  }
+
   const toInsert: (typeof fundTransactions.$inferInsert)[] = [];
+  const toCreatePending: (typeof fundPlanPendingOrders.$inferInsert)[] = [];
   for (const plan of plans) {
     const navByDate = indexNav(navByFund[plan.fundCode] ?? []);
     for (const execution of resolvePlanExecutions(plan, navByDate, today)) {
@@ -386,11 +458,63 @@ async function applyDuePlansForUser(userId: number, today: string): Promise<numb
         createdAt: new Date(),
       });
     }
+    for (const scheduledDate of resolvePendingPlanDates(plan, navByDate, today)) {
+      const key = `${plan.id}|${scheduledDate}|buy`;
+      if (existingKeys.has(key)) continue;
+      existingKeys.add(key);
+      toCreatePending.push({
+        userId,
+        planId: plan.id,
+        fundCode: plan.fundCode,
+        scheduledDate,
+        amount: plan.amount,
+        platform: plan.platform,
+        note: plan.note,
+        createdAt: new Date(),
+      });
+    }
   }
-  if (!toInsert.length) return 0;
+  if (!toInsert.length && !toCreatePending.length && !pendingToConfirm.length && !pendingToCleanup.length) return 0;
   let inserted = 0;
-  // 定投交易与现金扣款放在同一事务里：只有真正插入成功的交易才扣现金。
+  let confirmed = 0;
+  let pendingCreated = 0;
+  // 定投确认、交易入账、待确认订单和现金扣款放在同一事务里，避免重复扣款。
   await db.transaction(async (tx) => {
+    for (const { order, date, nav } of pendingToConfirm) {
+      const deleted = await tx.delete(fundPlanPendingOrders).where(eq(fundPlanPendingOrders.id, order.id));
+      const deletedRows = Number((deleted as unknown as [{ affectedRows?: number }])[0]?.affectedRows ?? 0);
+      if (deletedRows === 0) continue;
+      const result = await tx.insert(fundTransactions).ignore().values({
+        userId,
+        fundCode: order.fundCode,
+        planId: order.planId,
+        scheduledDate: order.scheduledDate,
+        date,
+        kind: "buy",
+        amount: order.amount,
+        shares: order.amount / nav,
+        nav,
+        fee: 0,
+        platform: order.platform,
+        note: order.note,
+        source: "plan",
+        cashApplied: true,
+        createdAt: new Date(),
+      });
+      const affected = Number((result as unknown as [{ affectedRows?: number }])[0]?.affectedRows ?? 0);
+      if (affected > 0) {
+        inserted += 1;
+        confirmed += 1;
+      } else {
+        // 已有同一期交易时，待确认订单的扣款需要退回，避免重复扣款。
+        await applyCashDelta(tx, userId, order.amount);
+      }
+    }
+    for (const order of pendingToCleanup) {
+      const deleted = await tx.delete(fundPlanPendingOrders).where(eq(fundPlanPendingOrders.id, order.id));
+      const deletedRows = Number((deleted as unknown as [{ affectedRows?: number }])[0]?.affectedRows ?? 0);
+      if (deletedRows > 0) await applyCashDelta(tx, userId, order.amount);
+    }
     for (const row of toInsert) {
       const result = await tx.insert(fundTransactions).ignore().values({
         ...row,
@@ -401,8 +525,15 @@ async function applyDuePlansForUser(userId: number, today: string): Promise<numb
       inserted += 1;
       await applyCashDelta(tx, userId, -(row.amount + (row.fee ?? 0)));
     }
+    for (const row of toCreatePending) {
+      const result = await tx.insert(fundPlanPendingOrders).ignore().values(row);
+      const affected = Number((result as unknown as [{ affectedRows?: number }])[0]?.affectedRows ?? 0);
+      if (affected === 0) continue;
+      pendingCreated += 1;
+      await applyCashDelta(tx, userId, -row.amount);
+    }
   });
-  log.info("fund plans executed", { userId, count: inserted });
+  log.info("fund plans executed", { userId, count: inserted, confirmed, pendingCreated });
   return inserted;
 }
 
@@ -415,7 +546,8 @@ async function refreshFundsAndPlans(userId: number | null): Promise<void> {
   } else {
     const plans = await db.select({ code: fundPlans.fundCode }).from(fundPlans).where(eq(fundPlans.userId, userId));
     const txs = await db.select({ code: fundTransactions.fundCode }).from(fundTransactions).where(eq(fundTransactions.userId, userId));
-    codes = [...new Set([...plans, ...txs].map((row) => row.code))];
+    const pending = await db.select({ code: fundPlanPendingOrders.fundCode }).from(fundPlanPendingOrders).where(eq(fundPlanPendingOrders.userId, userId));
+    codes = [...new Set([...plans, ...txs, ...pending].map((row) => row.code))];
   }
   for (const code of codes) {
     try {
@@ -426,7 +558,9 @@ async function refreshFundsAndPlans(userId: number | null): Promise<void> {
   }
   const today = shanghaiToday();
   if (userId === null) {
-    const users = await db.selectDistinct({ userId: fundPlans.userId }).from(fundPlans);
+    const planUsers = await db.selectDistinct({ userId: fundPlans.userId }).from(fundPlans);
+    const pendingUsers = await db.selectDistinct({ userId: fundPlanPendingOrders.userId }).from(fundPlanPendingOrders);
+    const users = [...new Map([...planUsers, ...pendingUsers].map((row) => [row.userId, row])).values()];
     for (const row of users) {
       try {
         await applyDuePlansForUser(row.userId, today);
@@ -446,12 +580,13 @@ export async function refreshFundData(userId: number): Promise<void> {
 export async function getFundDashboard(userId: number): Promise<FundDashboard> {
   const db = getDb();
   const today = shanghaiToday();
-  const [planRows, transactionRows, skipRows] = await Promise.all([
+  const [planRows, transactionRows, skipRows, pendingRows] = await Promise.all([
     db.select().from(fundPlans).where(eq(fundPlans.userId, userId)).orderBy(fundPlans.id),
     db.select().from(fundTransactions).where(eq(fundTransactions.userId, userId)).orderBy(desc(fundTransactions.date), desc(fundTransactions.id)),
     db.select().from(fundPlanSkips).where(eq(fundPlanSkips.userId, userId)),
+    db.select().from(fundPlanPendingOrders).where(eq(fundPlanPendingOrders.userId, userId)).orderBy(desc(fundPlanPendingOrders.scheduledDate), desc(fundPlanPendingOrders.id)),
   ]);
-  const codes = [...new Set([...planRows.map((row) => row.fundCode), ...transactionRows.map((row) => row.fundCode)])];
+  const codes = [...new Set([...planRows.map((row) => row.fundCode), ...transactionRows.map((row) => row.fundCode), ...pendingRows.map((row) => row.fundCode)])];
   const fundRows = codes.length
     ? await db.select().from(funds).where(inArray(funds.code, codes))
     : [];
@@ -480,6 +615,10 @@ export async function getFundDashboard(userId: number): Promise<FundDashboard> {
   const totalRealized = positions.reduce((sum, row) => sum + row.realizedPnl, 0);
   const totalPnl = positions.reduce((sum, row) => sum + row.totalPnl, 0);
   const totalBuyCost = positions.reduce((sum, row) => sum + row.totalBuyCost, 0);
+  const dcaInvestedAmount = transactionRows
+    .filter((row) => row.source === "plan")
+    .reduce((sum, row) => sum + row.amount + row.fee, 0)
+    + pendingRows.reduce((sum, row) => sum + row.amount, 0);
 
   const categoriesWithoutWeight: FundCategorySummary[] = FUND_ALLOCATION_KEYS.map((key) => {
     const categoryFunds = positions.filter((position) => position.allocationKey === key);
@@ -522,10 +661,20 @@ export async function getFundDashboard(userId: number): Promise<FundDashboard> {
   const plans: FundPlanView[] = planRows.map((row) => {
     const plan = planRowToPlan(row);
     const fundInfo = fundInfoMap.get(plan.fundCode);
+    const planPendingOrders = pendingRows.filter((order) => order.planId === plan.id);
     const navByDate = indexNav(navByFund[plan.fundCode] ?? []);
     const executions = resolvePlanExecutions(plan, navByDate, today);
     const planTransactions = transactionRows.filter((tx) => tx.planId === plan.id && tx.scheduledDate !== null);
-    const { history, historySummary } = buildPlanHistory(plan, executions, planTransactions, revokedByPlan.get(plan.id) ?? new Set());
+    const handledToday = planPendingOrders.some((order) => order.scheduledDate === today)
+      || planTransactions.some((tx) => tx.scheduledDate === today)
+      || revokedByPlan.get(plan.id)?.has(today) === true;
+    const { history, historySummary } = buildPlanHistory(
+      plan,
+      executions,
+      planTransactions,
+      revokedByPlan.get(plan.id) ?? new Set(),
+      planPendingOrders,
+    );
     const lastExecuted = transactionRows
       .filter((tx) => tx.planId === plan.id)
       .map((tx) => tx.date)
@@ -537,7 +686,7 @@ export async function getFundDashboard(userId: number): Promise<FundDashboard> {
       assetClass: fundInfo?.assetClass ?? "other",
       pendingCount: historySummary.pendingCount,
       lastExecutedDate: lastExecuted,
-      nextExecutionDate: nextPlanDate(plan, today),
+      nextExecutionDate: nextPlanDate(plan, handledToday ? dateAfter(today) : today),
       history,
       historySummary,
     };
@@ -550,6 +699,8 @@ export async function getFundDashboard(userId: number): Promise<FundDashboard> {
     funds: fundInfos,
     positions,
     plans,
+    pendingOrders: pendingRows.map(pendingOrderRowToPendingOrder),
+    dcaInvestedAmount,
     transactions: transactionRows.slice(0, 500).map(transactionRowToTransaction),
     total: {
       marketValue: totalMarketValue,
@@ -609,6 +760,9 @@ export async function createFundPlan(userId: number, input: FundPlanInput): Prom
       total: 0,
       executedCount: 0,
       executedAmount: 0,
+      confirmingCount: 0,
+      confirmingAmount: 0,
+      investedAmount: 0,
       pendingCount: 0,
       skippedCount: 0,
       revokedCount: 0,
@@ -646,8 +800,15 @@ export async function updateFundPlan(userId: number, id: number, input: FundPlan
 
 export async function deleteFundPlan(userId: number, id: number): Promise<void> {
   const db = getDb();
-  await db.delete(fundPlanSkips).where(and(eq(fundPlanSkips.userId, userId), eq(fundPlanSkips.planId, id)));
-  await db.delete(fundPlans).where(and(eq(fundPlans.id, id), eq(fundPlans.userId, userId)));
+  await db.transaction(async (tx) => {
+    const pending = await tx.select({ amount: fundPlanPendingOrders.amount }).from(fundPlanPendingOrders)
+      .where(and(eq(fundPlanPendingOrders.userId, userId), eq(fundPlanPendingOrders.planId, id)));
+    const refund = pending.reduce((sum, row) => sum + row.amount, 0);
+    await tx.delete(fundPlanPendingOrders).where(and(eq(fundPlanPendingOrders.userId, userId), eq(fundPlanPendingOrders.planId, id)));
+    await tx.delete(fundPlanSkips).where(and(eq(fundPlanSkips.userId, userId), eq(fundPlanSkips.planId, id)));
+    await tx.delete(fundPlans).where(and(eq(fundPlans.id, id), eq(fundPlans.userId, userId)));
+    if (refund > 0) await applyCashDelta(tx, userId, refund);
+  });
 }
 
 /** 重置计划：删除计划本身以及它自动生成的交易和跳过期记录，保留手动/期初记录与其他计划。 */
@@ -657,6 +818,8 @@ export async function resetFundPlan(userId: number, id: number): Promise<void> {
     .where(and(eq(fundPlans.id, id), eq(fundPlans.userId, userId))).limit(1);
   if (!existing) throw new Error("定投计划不存在");
   await db.transaction(async (tx) => {
+    const pending = await tx.select({ amount: fundPlanPendingOrders.amount }).from(fundPlanPendingOrders)
+      .where(and(eq(fundPlanPendingOrders.userId, userId), eq(fundPlanPendingOrders.planId, id)));
     const planRows = await tx.select({
       amount: fundTransactions.amount,
       fee: fundTransactions.fee,
@@ -666,9 +829,10 @@ export async function resetFundPlan(userId: number, id: number): Promise<void> {
       eq(fundTransactions.planId, id),
       eq(fundTransactions.source, "plan"),
     ));
-    const refund = planRows
+    const refund = pending.reduce((sum, row) => sum + row.amount, 0) + planRows
       .filter((row) => row.cashApplied)
       .reduce((sum, row) => sum + row.amount + row.fee, 0);
+    await tx.delete(fundPlanPendingOrders).where(and(eq(fundPlanPendingOrders.userId, userId), eq(fundPlanPendingOrders.planId, id)));
     await tx.delete(fundTransactions).where(and(
       eq(fundTransactions.userId, userId),
       eq(fundTransactions.planId, id),

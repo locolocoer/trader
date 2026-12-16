@@ -108,7 +108,7 @@ export type FundPlan = FundPlanInput & {
   updatedAt: string;
 };
 
-export type FundPlanHistoryStatus = "executed" | "pending" | "skipped" | "revoked";
+export type FundPlanHistoryStatus = "executed" | "pending" | "skipped" | "revoked" | "confirming";
 
 export type FundPlanHistoryEntry = {
   scheduledDate: string;
@@ -126,6 +126,11 @@ export type FundPlanHistorySummary = {
   total: number;
   executedCount: number;
   executedAmount: number;
+  /** 已提交但净值尚未公布、份额待确认的定投期次 */
+  confirmingCount: number;
+  confirmingAmount: number;
+  /** 已执行金额 + 份额待确认金额 */
+  investedAmount: number;
   pendingCount: number;
   skippedCount: number;
   revokedCount: number;
@@ -141,6 +146,18 @@ export type FundPlanView = FundPlan & {
   /** 最近的历史期次（新到旧）；完整数量见 historySummary.total */
   history: FundPlanHistoryEntry[];
   historySummary: FundPlanHistorySummary;
+};
+
+/** 已发起但尚未确认份额的定投订单。金额已从现金账户扣除，净值公布后转为正式交易。 */
+export type FundPendingOrder = {
+  id: number;
+  planId: number;
+  fundCode: string;
+  scheduledDate: string;
+  amount: number;
+  platform: string | null;
+  note: string | null;
+  createdAt: string;
 };
 
 export type FundTransaction = {
@@ -232,6 +249,9 @@ export type FundDashboard = {
   funds: FundInfo[];
   positions: FundPosition[];
   plans: FundPlanView[];
+  pendingOrders: FundPendingOrder[];
+  /** 全部定投的累计投入，含份额待确认的金额 */
+  dcaInvestedAmount: number;
   transactions: FundTransaction[];
   total: {
     marketValue: number;

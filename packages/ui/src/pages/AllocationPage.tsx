@@ -251,6 +251,11 @@ export function AllocationPage(): JSX.Element {
   }
   if (!data) return <div className="page">{header}</div>;
 
+  const pendingOrders = data.pendingOrders;
+  const pendingOrderAmount = pendingOrders.reduce((sum, order) => sum + order.amount, 0);
+  const pendingOrderCount = pendingOrders.length;
+  const totalAssets = data.total.marketValue + pendingOrderAmount + (cashAccount?.balance ?? 0);
+  const cumulativeInvested = data.total.totalBuyCost + pendingOrderAmount;
   const query = search.trim().toLowerCase();
   const visibleCategories = data.categories
     .map((category) => ({
@@ -260,6 +265,8 @@ export function AllocationPage(): JSX.Element {
     .filter((category) => !query || category.funds.length > 0);
   const selectedFund = data.funds.find((fund) => fund.code === selectedCode) ?? null;
   const selectedPosition = cashSelected ? null : data.positions.find((position) => position.code === selectedCode) ?? null;
+  const selectedPendingOrders = selectedCode ? pendingOrders.filter((order) => order.fundCode === selectedCode) : [];
+  const selectedPendingAmount = selectedPendingOrders.reduce((sum, order) => sum + order.amount, 0);
   const selectedPlans = selectedPosition ? data.plans.filter((plan) => plan.fundCode === selectedPosition.code) : [];
   const selectedTransactions = selectedPosition ? data.transactions.filter((tx) => tx.fundCode === selectedPosition.code) : [];
   const openingTransactions = selectedTransactions.filter((tx) => tx.source === "opening");
@@ -288,14 +295,20 @@ export function AllocationPage(): JSX.Element {
 
       <div className="metric-grid metric-grid-4">
         <div className="metric-card">
-          <span>基金账本市值</span>
-          <strong>{formatMoney(data.total.marketValue)}</strong>
-          <small>{data.funds.length} 只基金 · {data.plans.length} 个定投计划</small>
+          <span>总资产额</span>
+          <strong>{formatMoney(totalAssets)}</strong>
+          <small>
+            基金 {formatMoney(data.total.marketValue)} · 现金 {cashAccount ? formatMoney(cashAccount.balance) : "—"}
+            {pendingOrderAmount > 0 ? ` · 待确认 ${formatMoney(pendingOrderAmount)}` : ""}
+          </small>
         </div>
         <div className="metric-card">
           <span>基金持仓成本</span>
           <strong>{formatMoney(data.total.costBasis)}</strong>
-          <small>累计买入 {formatMoney(data.total.totalBuyCost)}</small>
+          <small>
+            累计投入 {formatMoney(cumulativeInvested)}
+            {pendingOrderAmount > 0 ? `（含待确认 ${formatMoney(pendingOrderAmount)}）` : ""}
+          </small>
         </div>
         <div className="metric-card">
           <span>基金累计收益</span>
@@ -315,6 +328,8 @@ export function AllocationPage(): JSX.Element {
           {activePlans.length > 0
             ? `启用 ${activePlans.length} 个计划${nextPlanDate ? ` · 下一次 ${nextPlanDate}` : ""}${pendingTotal > 0 ? ` · 待执行 ${pendingTotal} 期` : ""}`
             : "还没有启用的定投计划；选择基金后在右侧创建。"}
+          {pendingOrderCount > 0 ? ` · 份额待确认 ${pendingOrderCount} 期 ${formatMoney(pendingOrderAmount)}` : ""}
+          {data.dcaInvestedAmount > 0 ? ` · 定投累计投入 ${formatMoney(data.dcaInvestedAmount)}` : ""}
         </span>
       </div>
 
@@ -514,6 +529,7 @@ export function AllocationPage(): JSX.Element {
                           <div className="plan-item-side">
                             <div className="plan-item-tags">
                               {plan.enabled ? <span className="tag tag-on">启用</span> : <span className="tag">已停用</span>}
+                              {plan.historySummary.confirmingCount > 0 && <span className="tag tag-warn">份额待确认 {plan.historySummary.confirmingCount} 期</span>}
                               {plan.pendingCount > 0 && <span className="tag tag-warn">待执行 {plan.pendingCount} 期</span>}
                               {plan.historySummary.skippedCount > 0 && <span className="tag">未执行 {plan.historySummary.skippedCount} 期</span>}
                               {plan.historySummary.revokedCount > 0 && <span className="tag">已撤销 {plan.historySummary.revokedCount} 期</span>}
@@ -526,14 +542,14 @@ export function AllocationPage(): JSX.Element {
                                 kind: "plan-reset",
                                 id: plan.id,
                                 title: "重置定投计划",
-                                description: `重置「${plan.fundName}」的定投计划？将删除该计划及其自动生成的全部交易记录，基金份额和收益会重新计算；手工补录、期初持仓和其他计划不受影响。`,
+                                description: `重置「${plan.fundName}」的定投计划？将删除该计划、自动生成的全部交易记录和份额待确认的定投，基金份额和收益会重新计算；手工补录、期初持仓和其他计划不受影响。`,
                                 confirmLabel: "重置",
                               })}>重置</button>
                               <button type="button" className="btn small danger" disabled={busy} onClick={() => setPendingDelete({
                                 kind: "plan",
                                 id: plan.id,
                                 title: "删除定投计划",
-                                description: `删除「${plan.fundName}」的定投计划？已生成的历史交易会保留，之后不会再自动执行。`,
+                                description: `删除「${plan.fundName}」的定投计划？已生成的历史交易会保留，尚未确认份额的定投会取消并退回现金，之后不会再自动执行。`,
                               })}>删除</button>
                             </div>
                           </div>
@@ -544,7 +560,8 @@ export function AllocationPage(): JSX.Element {
                             <summary>
                               <span className="plan-history-title">历史明细</span>
                               <span className="plan-history-meta">
-                                已执行 {plan.historySummary.executedCount} 期 · 累计 {formatMoney(plan.historySummary.executedAmount)}
+                                已执行 {plan.historySummary.executedCount} 期 · 累计投入 {formatMoney(plan.historySummary.investedAmount)}
+                                {plan.historySummary.confirmingCount > 0 ? ` · 份额待确认 ${plan.historySummary.confirmingCount} 期 ${formatMoney(plan.historySummary.confirmingAmount)}` : ""}
                                 {plan.historySummary.pendingCount > 0 ? ` · 待执行 ${plan.historySummary.pendingCount} 期` : ""}
                                 {plan.historySummary.skippedCount > 0 ? ` · 未执行 ${plan.historySummary.skippedCount} 期` : ""}
                                 {plan.historySummary.revokedCount > 0 ? ` · 已撤销 ${plan.historySummary.revokedCount} 期` : ""}
@@ -560,26 +577,30 @@ export function AllocationPage(): JSX.Element {
                                   </thead>
                                   <tbody>
                                     {plan.history.map((entry) => (
-                                      <tr key={`${entry.scheduledDate}-${entry.transactionId ?? entry.status}`}>
+                                      <tr key={`${entry.scheduledDate}-${entry.transactionId ?? entry.status}`} className={entry.status === "confirming" ? "pending-order-row" : undefined}>
                                         <td>{entry.scheduledDate}</td>
                                         <td className="num">{formatMoney(entry.amount)}</td>
                                         <td>
                                           {entry.status === "executed"
                                             ? <span className="tag tag-on">已执行</span>
-                                            : entry.status === "pending"
-                                              ? <span className="tag tag-warn">待执行</span>
-                                              : entry.status === "revoked"
-                                                ? <span className="tag">已撤销</span>
-                                                : <span className="tag">未执行</span>}
+                                            : entry.status === "confirming"
+                                              ? <span className="tag tag-warn">份额待确认</span>
+                                              : entry.status === "pending"
+                                                ? <span className="tag tag-warn">待执行</span>
+                                                : entry.status === "revoked"
+                                                  ? <span className="tag">已撤销</span>
+                                                  : <span className="tag">未执行</span>}
                                         </td>
                                         <td>
                                           {entry.status === "executed"
                                             ? `${entry.date ?? "—"}${entry.shares !== null ? ` · ${formatNumber(entry.shares, 4)} 份` : ""}${entry.nav !== null ? ` · 净值 ${formatNumber(entry.nav, 4)}` : ""}`
-                                            : entry.status === "pending"
-                                              ? "等待自动补记"
-                                              : entry.status === "revoked"
-                                                ? "已撤销，不再自动补记"
-                                                : plan.autoExecute ? "计划已停用" : "自动生成已关闭"}
+                                            : entry.status === "confirming"
+                                              ? "已从现金账户扣款，净值公布后确认份额"
+                                              : entry.status === "pending"
+                                                ? "等待自动补记"
+                                                : entry.status === "revoked"
+                                                  ? "已撤销，不再自动补记"
+                                                  : plan.autoExecute ? "计划已停用" : "自动生成已关闭"}
                                         </td>
                                       </tr>
                                     ))}
@@ -599,7 +620,7 @@ export function AllocationPage(): JSX.Element {
               ) : detailTab === "transactions" ? (
                 <div className="detail-tab-panel" id="fund-detail-transactions">
                   <div className="tab-toolbar">
-                    <span>期初持仓可添加多笔并分别记录平台；手动、期初和定投记录都可以删除或撤销，撤销定投后该期不会再次自动补记。</span>
+                    <span>期初持仓可添加多笔并分别记录平台；手动、期初和定投记录都可以删除或撤销，撤销定投后该期不会再次自动补记。份额待确认的定投会在净值公布后自动确认。</span>
                     <div className="tab-toolbar-actions">
                       <button type="button" className="btn" disabled={!selectedFund || busy} title="可一次添加多笔，分别记录不同平台" onClick={() => { if (selectedFund) setDrawer({ mode: "opening", fundCode: selectedFund.code }); }}>
                         添加期初持仓
@@ -609,6 +630,13 @@ export function AllocationPage(): JSX.Element {
                       </button>
                     </div>
                   </div>
+                  {selectedPendingOrders.length > 0 && (
+                    <div className="opening-summary pending-summary">
+                      <div><span>份额待确认</span><strong>{selectedPendingOrders.length} 笔</strong></div>
+                      <div><span>待确认金额</span><strong>{formatMoney(selectedPendingAmount)}</strong></div>
+                      <small>已从现金账户扣款，净值公布后自动确认份额</small>
+                    </div>
+                  )}
                   {openingTransactions.length > 0 && (
                     <div className="opening-summary">
                       <div><span>期初持仓</span><strong>{openingTransactions.length} 笔</strong></div>
@@ -617,13 +645,24 @@ export function AllocationPage(): JSX.Element {
                       {openingPlatforms > 0 && <small>{openingPlatforms} 个平台</small>}
                     </div>
                   )}
-                  {selectedTransactions.length === 0 ? (
+                  {selectedTransactions.length === 0 && selectedPendingOrders.length === 0 ? (
                     <div className="inline-empty"><strong>还没有交易记录</strong><span>首次建仓、补录买入或卖出都可以从这里记录。</span></div>
                   ) : (
                     <div className="table-wrap fund-account-tx">
                       <table className="data-table">
                         <thead><tr><th>日期</th><th>方向</th><th className="num">金额</th><th className="num">份额</th><th className="num">净值</th><th>来源</th><th /></tr></thead>
                         <tbody>
+                          {selectedPendingOrders.map((order) => (
+                            <tr key={`pending-${order.id}`} className="pending-order-row">
+                              <td>{order.scheduledDate}</td>
+                              <td className="is-positive">买入</td>
+                              <td className="num">{formatMoney(order.amount)}</td>
+                              <td className="num"><span className="tag tag-warn">份额待确认</span></td>
+                              <td className="num">—</td>
+                              <td>定投 {order.scheduledDate}{order.platform ? ` · ${order.platform}` : ""}{order.note ? ` · ${order.note}` : ""}</td>
+                              <td />
+                            </tr>
+                          ))}
                           {selectedTransactions.map((tx) => {
                             const isOpening = tx.source === "opening";
                             const isPlan = tx.source === "plan";

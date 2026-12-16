@@ -230,6 +230,38 @@ export function resolvePlanExecutions(
   return executions;
 }
 
+function listWeekdayDates(startDate: string, throughDate: string): string[] {
+  if (throughDate < startDate) return [];
+  const dates: string[] = [];
+  const limit = parseDate(throughDate);
+  for (let ms = parseDate(startDate); ms <= limit; ms += DAY_MS) {
+    const date = formatDate(ms);
+    if (isoWeekday(date) <= 5) dates.push(date);
+  }
+  return dates;
+}
+
+/**
+ * 解析已到期、但尚无可用净值来确认份额的定投期次。
+ * 这些期次应按已提交订单处理：先从现金账户扣款，等净值公布后再确认份额。
+ * 每日计划按工作日产生期次；每周/每月计划按日历规则产生期次。
+ */
+export function resolvePendingPlanDates(
+  plan: Pick<FundPlan, "frequency" | "weekday" | "dayOfMonth" | "startDate" | "endDate">,
+  navByDate: Record<string, number>,
+  today: string,
+): string[] {
+  const navDates = Object.keys(navByDate)
+    .filter((date) => Number.isFinite(navByDate[date]) && navByDate[date] > 0)
+    .sort();
+  const upper = plan.endDate ? minDate(plan.endDate, today) : today;
+  if (upper < plan.startDate) return [];
+  const scheduledDates = plan.frequency === "daily"
+    ? listWeekdayDates(plan.startDate, upper)
+    : listPlanScheduledDates(plan, upper);
+  return scheduledDates.filter((scheduledDate) => !navDates.some((navDate) => navDate >= scheduledDate && navDate <= today));
+}
+
 /** 按移动加权平均成本计算每只基金的持仓与累计收益。 */
 export function computeFundPositions(
   transactions: FundTransactionLike[],

@@ -143,6 +143,28 @@ export const fundPlanSkips = mysqlTable("fund_plan_skips", {
 
 export type FundPlanSkipRow = typeof fundPlanSkips.$inferSelect;
 
+/**
+ * 已发起但份额尚未确认的定投订单。金额创建时已从现金账户扣除，
+ * 等可用净值公布后转为 fund_transactions 并删除此记录。
+ */
+export const fundPlanPendingOrders = mysqlTable("fund_plan_pending_orders", {
+  id: serial("id").primaryKey(),
+  userId: bigint("user_id", { mode: "number", unsigned: true }).notNull(),
+  planId: bigint("plan_id", { mode: "number", unsigned: true }).notNull(),
+  fundCode: varchar("fund_code", { length: 16 }).notNull(),
+  scheduledDate: varchar("scheduled_date", { length: 10 }).notNull(),
+  amount: double("amount").notNull(),
+  platform: varchar("platform", { length: 60 }),
+  note: varchar("note", { length: 120 }),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (table) => [
+  index("fund_pending_user_idx").on(table.userId),
+  index("fund_pending_fund_idx").on(table.fundCode),
+  uniqueIndex("fund_pending_plan_date_unique").on(table.planId, table.scheduledDate),
+]);
+
+export type FundPlanPendingOrderRow = typeof fundPlanPendingOrders.$inferSelect;
+
 /** 用户级现金账户：只记录余额和校准时间，定投执行/退回时自动调整余额。 */
 export const cashAccounts = mysqlTable("cash_accounts", {
   id: serial("id").primaryKey(),
