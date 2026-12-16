@@ -413,6 +413,19 @@ export function calculateFundPerformance(
   const records = generateFundDailyRecords(transactions, navByFund);
   const performance: PerformanceSummary = calculatePerformance(records, annualTarget);
   const costByDate = new Map(records.map((record) => [record.date, record.cumulativeBuyCost]));
+  // 期初持仓是“今天之前就持有的份额”，记账日当天的净值涨跌要计入今日收益。
+  // TWR 仍把期初市值视为新本金，不把期初成本差当成单日涨跌。
+  const openingDailyProfit = new Map<string, number>();
+  for (const transaction of transactions) {
+    if (transaction.source !== "opening" || transaction.kind !== "buy") continue;
+    const previous = (navByFund[transaction.fundCode] ?? [])
+      .filter((point) => point.date < transaction.date && Number.isFinite(point.nav) && point.nav > 0)
+      .sort((a, b) => a.date.localeCompare(b.date))
+      .at(-1);
+    if (!previous) continue;
+    const change = transaction.shares * (transaction.nav - previous.nav);
+    openingDailyProfit.set(transaction.date, (openingDailyProfit.get(transaction.date) ?? 0) + change);
+  }
   const points: FundPerformancePoint[] = performance.points.map((point) => {
     const cumulativeBuyCost = costByDate.get(point.date) ?? 0;
     return {
@@ -421,7 +434,7 @@ export function calculateFundPerformance(
       netFlow: point.netFlow,
       cumulativeProfit: point.cumulativeProfit,
       cumulativeReturn: point.cumulativeReturn,
-      dailyProfit: point.profit,
+      dailyProfit: point.profit === null ? null : point.profit + (openingDailyProfit.get(point.date) ?? 0),
       dailyReturn: point.dailyReturn,
       cumulativeBuyCost,
       costReturn: cumulativeBuyCost > 0 ? point.cumulativeProfit / cumulativeBuyCost : null,

@@ -153,4 +153,17 @@ describe("期初持仓的收益口径", () => {
     expect(result.summary.cumulativeReturn).toBeCloseTo(0, 8);
     expect(result.summary.cumulativeProfit).toBeCloseTo(900, 8);
   });
+
+  it("期初持仓在登记当天也计入净值涨跌的今日收益", () => {
+    const opening: FundTransactionLike = {
+      id: 1, fundCode: "510300", date: "2026-12-16", kind: "buy", amount: 900, shares: 500, nav: 2, fee: 0, source: "opening",
+    };
+    const navByFund = {
+      "510300": [{ date: "2026-12-15", nav: 1.9 }, { date: "2026-12-16", nav: 2 }],
+    };
+    const result = calculateFundPerformance([opening], navByFund);
+    expect(result.points.at(-1)?.dailyProfit).toBeCloseTo(50, 8);
+    expect(result.summary.cumulativeReturn).toBeCloseTo(0, 8);
+    expect(result.summary.cumulativeProfit).toBeCloseTo(100, 8);
+  });
 });
