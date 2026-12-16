@@ -30,6 +30,7 @@ export interface TraderApi {
   createPlan(input: FundPlanInput): Promise<FundPlanView>;
   updatePlan(id: number, input: FundPlanInput): Promise<void>;
   deletePlan(id: number): Promise<void>;
+  resetPlan(id: number): Promise<void>;
   setFundAllocation(code: string, allocationKey: FundAllocationKey): Promise<void>;
   addTransaction(input: FundManualTransactionInput): Promise<FundTransaction>;
   createOpeningPosition(input: FundOpeningPositionInput): Promise<FundTransaction>;

@@ -78,6 +78,9 @@ export const webApi: TraderApi = {
   async deletePlan(id: number): Promise<void> {
     await trpcMutate("fund.plan.delete", { id });
   },
+  async resetPlan(id: number): Promise<void> {
+    await trpcMutate("fund.plan.reset", { id });
+  },
   async setFundAllocation(code: string, allocationKey: FundAllocationKey): Promise<void> {
     await trpcMutate("fund.setAllocation", { code, allocationKey });
   },

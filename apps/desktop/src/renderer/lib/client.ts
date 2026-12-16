@@ -31,6 +31,9 @@ export const desktopApi: TraderApi = {
   async deletePlan(id: number): Promise<void> {
     await backend.mutate("fund.plan.delete", { id });
   },
+  async resetPlan(id: number): Promise<void> {
+    await backend.mutate("fund.plan.reset", { id });
+  },
   async setFundAllocation(code: string, allocationKey: FundAllocationKey): Promise<void> {
     await backend.mutate("fund.setAllocation", { code, allocationKey });
   },

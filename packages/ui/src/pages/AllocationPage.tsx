@@ -22,6 +22,7 @@ type DrawerState =
 
 type DeleteState =
   | { kind: "plan"; id: number; title: string; description: string; confirmLabel?: string }
+  | { kind: "plan-reset"; id: number; title: string; description: string; confirmLabel?: string }
   | { kind: "transaction"; id: number; title: string; description: string; successMessage?: string; confirmLabel?: string };
 
 type NoticeState = { tone: "success" | "error"; text: string };
@@ -172,12 +173,17 @@ export function AllocationPage(): JSX.Element {
     setNotice(null);
     try {
       if (pendingDelete.kind === "plan") await api.deletePlan(pendingDelete.id);
+      else if (pendingDelete.kind === "plan-reset") await api.resetPlan(pendingDelete.id);
       else await api.deleteTransaction(pendingDelete.id);
       setPendingDelete(null);
       await reload();
       setNotice({
         tone: "success",
-        text: pendingDelete.kind === "plan" ? "定投计划已删除，历史交易保留" : pendingDelete.successMessage ?? "交易记录已删除，基金账本已重算",
+        text: pendingDelete.kind === "plan-reset"
+          ? "定投计划已重置，自动生成的交易已清空"
+          : pendingDelete.kind === "plan"
+            ? "定投计划已删除，历史交易保留"
+            : pendingDelete.successMessage ?? "交易记录已删除，基金账本已重算",
       });
     } catch (cause) {
       setPendingDelete(null);
@@ -462,6 +468,13 @@ export function AllocationPage(): JSX.Element {
                             <div className="plan-item-actions">
                               <button type="button" className="btn small" disabled={busy} onClick={() => void togglePlan(plan)}>{plan.enabled ? "停用" : "启用"}</button>
                               <button type="button" className="btn small" disabled={busy} onClick={() => setDrawer({ mode: "editPlan", planId: plan.id, fundCode: plan.fundCode })}>编辑</button>
+                              <button type="button" className="btn small danger" disabled={busy} onClick={() => setPendingDelete({
+                                kind: "plan-reset",
+                                id: plan.id,
+                                title: "重置定投计划",
+                                description: `重置「${plan.fundName}」的定投计划？将删除该计划及其自动生成的全部交易记录，基金份额和收益会重新计算；手工补录、期初持仓和其他计划不受影响。`,
+                                confirmLabel: "重置",
+                              })}>重置</button>
                               <button type="button" className="btn small danger" disabled={busy} onClick={() => setPendingDelete({
                                 kind: "plan",
                                 id: plan.id,

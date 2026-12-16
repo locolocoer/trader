@@ -16,6 +16,7 @@ import {
   deleteManualFundTransaction,
   getFundDashboard,
   refreshFundData,
+  resetFundPlan,
   resolveFund,
   setFundAllocation,
   updateFundPlan,
@@ -49,12 +50,18 @@ export const fundRouter = createRouter({
         await updateFundPlan(ctx.user.id, input.id, input.plan);
         return { ok: true };
       }),
-    delete: authedQuery
-      .input(z.object({ id: z.number().int().positive() }))
-      .mutation(async ({ ctx, input }) => {
-        await deleteFundPlan(ctx.user.id, input.id);
-        return { ok: true };
-      }),
+  delete: authedQuery
+    .input(z.object({ id: z.number().int().positive() }))
+    .mutation(async ({ ctx, input }) => {
+      await deleteFundPlan(ctx.user.id, input.id);
+      return { ok: true };
+    }),
+  reset: authedQuery
+    .input(z.object({ id: z.number().int().positive() }))
+    .mutation(async ({ ctx, input }) => {
+      await resetFundPlan(ctx.user.id, input.id);
+      return { ok: true };
+    }),
   }),
   transaction: createRouter({
     add: authedQuery

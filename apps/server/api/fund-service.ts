@@ -640,6 +640,24 @@ export async function deleteFundPlan(userId: number, id: number): Promise<void> 
   await db.delete(fundPlans).where(and(eq(fundPlans.id, id), eq(fundPlans.userId, userId)));
 }
 
+/** 重置计划：删除计划本身以及它自动生成的交易和跳过期记录，保留手动/期初记录与其他计划。 */
+export async function resetFundPlan(userId: number, id: number): Promise<void> {
+  const db = getDb();
+  const [existing] = await db.select({ id: fundPlans.id }).from(fundPlans)
+    .where(and(eq(fundPlans.id, id), eq(fundPlans.userId, userId))).limit(1);
+  if (!existing) throw new Error("定投计划不存在");
+  await db.transaction(async (tx) => {
+    await tx.delete(fundTransactions).where(and(
+      eq(fundTransactions.userId, userId),
+      eq(fundTransactions.planId, id),
+      eq(fundTransactions.source, "plan"),
+    ));
+    await tx.delete(fundPlanSkips).where(and(eq(fundPlanSkips.userId, userId), eq(fundPlanSkips.planId, id)));
+    await tx.delete(fundPlans).where(and(eq(fundPlans.id, id), eq(fundPlans.userId, userId)));
+  });
+  log.info("fund plan reset", { userId, planId: id });
+}
+
 export async function addManualFundTransaction(userId: number, input: FundManualTransactionInput): Promise<FundTransaction> {
   const db = getDb();
   const fund = await ensureFund(input.fundCode);
