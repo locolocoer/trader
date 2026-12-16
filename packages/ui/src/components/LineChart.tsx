@@ -77,13 +77,13 @@ export function LineChart({ series, height = 250, formatValue = (value) => value
         ) : null))}
         {reference && Number.isFinite(reference.value) && (
           <g>
-            <line x1={padL} x2={width - padR} y1={y(reference.value)} y2={y(reference.value)} stroke={reference.color ?? "#fbbf24"} strokeDasharray="5 4" strokeWidth={1.2} />
-            {reference.label && <text x={width - padR - 4} y={y(reference.value) - 5} textAnchor="end" className="chart-ref-label" fill={reference.color ?? "#fbbf24"}>{reference.label}</text>}
+            <line x1={padL} x2={width - padR} y1={y(reference.value)} y2={y(reference.value)} style={{ stroke: reference.color ?? "var(--chart-prev)" }} strokeDasharray="5 4" strokeWidth={1.2} />
+            {reference.label && <text x={width - padR - 4} y={y(reference.value) - 5} textAnchor="end" className="chart-ref-label" style={{ fill: reference.color ?? "var(--chart-prev)" }}>{reference.label}</text>}
           </g>
         )}
         {series.map((item) => {
           const points = item.points.map((point, index) => `${x(index, item.points.length)},${y(point.value)}`).join(" ");
-          return <polyline key={item.name} points={points} fill="none" stroke={item.color} strokeWidth={1.8} strokeLinejoin="round" strokeLinecap="round" />;
+          return <polyline key={item.name} points={points} fill="none" style={{ stroke: item.color }} strokeWidth={1.8} strokeLinejoin="round" strokeLinecap="round" />;
         })}
       </svg>
     </div>

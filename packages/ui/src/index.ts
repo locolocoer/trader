@@ -8,3 +8,5 @@ export { PerformancePage } from "./pages/PerformancePage";
 export { SettingsPage } from "./pages/SettingsPage";
 export { LineChart } from "./components/LineChart";
 export type { ChartPoint, ChartSeries } from "./components/LineChart";
+export { ThemeProvider, applyStoredTheme, useTheme } from "./theme";
+export type { ResolvedTheme, ThemePreference } from "./theme";

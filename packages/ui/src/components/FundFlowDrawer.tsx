@@ -436,8 +436,8 @@ export function FundFlowDrawer({ open, mode, fund, plan, initialCategory, onClos
               </details>
 
               <div className="form-checks">
-                <label className="check"><input type="checkbox" checked={planForm.autoExecute} onChange={(event) => setPlanForm((prev) => ({ ...prev, autoExecute: event.target.checked }))} />到期自动生成买入</label>
-                <label className="check"><input type="checkbox" checked={planForm.enabled} onChange={(event) => setPlanForm((prev) => ({ ...prev, enabled: event.target.checked }))} />启用计划</label>
+                <label className="check"><input type="checkbox" role="switch" checked={planForm.autoExecute} onChange={(event) => setPlanForm((prev) => ({ ...prev, autoExecute: event.target.checked }))} />到期自动生成买入</label>
+                <label className="check"><input type="checkbox" role="switch" checked={planForm.enabled} onChange={(event) => setPlanForm((prev) => ({ ...prev, enabled: event.target.checked }))} />启用计划</label>
               </div>
             </section>
           ) : actionToUse === "opening" ? (

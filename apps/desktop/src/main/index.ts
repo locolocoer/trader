@@ -222,7 +222,7 @@ function createWindow(): void {
     minWidth: 1000,
     minHeight: 660,
     frame: false,
-    backgroundColor: '#0b0d13',
+    backgroundColor: '#f5f5f7',
     title: '多资产定投监控台',
     show: false,
     webPreferences: {

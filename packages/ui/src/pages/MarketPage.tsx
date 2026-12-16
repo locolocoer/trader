@@ -27,7 +27,7 @@ const RANGES: { key: string; label: string; days: number }[] = [
   { key: "all", label: "全部", days: Number.MAX_SAFE_INTEGER },
 ];
 
-const COLORS = { price: "#5eead4", ma20: "#fbbf24", ma50: "#60a5fa" };
+const COLORS = { price: "var(--chart-price)", ma20: "var(--chart-ma20)", ma50: "var(--chart-ma50)" };
 
 const QUOTE_ASSETS: Partial<Record<string, MarketHistoryAsset>> = {
   csi300: "csi300",
@@ -228,7 +228,7 @@ export function MarketPage(): JSX.Element {
               </select>
             ) : <span className="market-live">每 15 秒刷新</span>}
             {mode === "daily" && (
-              <label className="check compact"><input type="checkbox" checked={showMa} onChange={(event) => setShowMa(event.target.checked)} />均线</label>
+              <label className="check compact"><input type="checkbox" role="switch" checked={showMa} onChange={(event) => setShowMa(event.target.checked)} />均线</label>
             )}
           </div>
         </div>
@@ -280,8 +280,8 @@ export function MarketPage(): JSX.Element {
               <div><span>日内涨跌</span><strong className={intraday.changePercent > 0 ? "is-positive" : intraday.changePercent < 0 ? "is-negative" : ""}>{formatPercentPoints(intraday.changePercent)}</strong><small>相对昨收</small></div>
               <div><span>最新数据点</span><strong>{intradayLast?.date ?? "—"}</strong><small>{intraday.source}</small></div>
             </div>
-            <div className="chart-legend"><span><i style={{ background: COLORS.price }} />价格</span><span><i style={{ background: "#fbbf24" }} />昨收</span></div>
-            <LineChart series={chartSeries} height={320} formatValue={(value) => value.toFixed(2)} reference={{ value: intraday.previousClose, label: "昨收", color: "#fbbf24" }} />
+            <div className="chart-legend"><span><i style={{ background: COLORS.price }} />价格</span><span><i style={{ background: "var(--chart-prev)" }} />昨收</span></div>
+            <LineChart series={chartSeries} height={320} formatValue={(value) => value.toFixed(2)} reference={{ value: intraday.previousClose, label: "昨收", color: "var(--chart-prev)" }} />
             <div className="market-foot">行情时间 {formatDateTime(intraday.fetchedAt)} · 来源：{intraday.source}</div>
           </>
         ) : null}

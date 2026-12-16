@@ -17,7 +17,7 @@ export function PerformancePanel({ performance, title, subtitle, totalReturnRate
   const long = points.length > 260;
   const series: ChartSeries[] = [{
     name: metric === "profit" ? "累计收益" : "累计收益率",
-    color: "#5eead4",
+    color: "var(--chart-return)",
     points: chartPoints.map((point) => ({
       label: long ? point.date.slice(2, 7) : point.date.slice(5),
       value: metric === "profit" ? point.cumulativeProfit : point.costReturn ?? 0,
@@ -70,7 +70,7 @@ export function PerformancePanel({ performance, title, subtitle, totalReturnRate
 
       {hasCurve ? (
         <>
-          <LineChart series={series} height={compact ? 220 : 270} formatValue={formatValue} reference={{ value: 0, color: "#475569" }} />
+          <LineChart series={series} height={compact ? 220 : 270} formatValue={formatValue} reference={{ value: 0, color: "var(--chart-ref)" }} />
           <div className="performance-foot">
             <span>{points[0].date} 至 {points[points.length - 1].date}</span>
             <span>{points.length} 个净值日 · {metric === "profit" ? "收益额按累计收益金额" : "收益率按累计投入成本"}</span>
