@@ -21,7 +21,7 @@ export type SessionUser = {
   role?: string;
 };
 
-/** Web 与桌面端各自实现这个接口；界面层只依赖接口，不依赖 tRPC 或 Electron。 */
+/** Web 端实现这个接口；Rust 桌面端独立适配同一后端契约。界面层只依赖接口，不依赖 tRPC 或浏览器运行时。 */
 export interface TraderApi {
   session(): Promise<SessionUser | null>;
   login(password: string): Promise<void>;

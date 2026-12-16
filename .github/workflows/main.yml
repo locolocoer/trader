@@ -59,34 +59,72 @@ jobs:
           npm run build:web
           npm run build:server
 
-      - name: Build desktop
-        run: npm run build:desktop
+  desktop-test:
+    name: Rust desktop tests
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop
+
+      - name: Run Rust tests
+        run: cargo test --manifest-path apps/desktop/Cargo.toml --locked
+
+      - name: Check Rust formatting
+        run: cargo fmt --manifest-path apps/desktop/Cargo.toml -- --check
+
+      - name: Run Clippy
+        run: cargo clippy --manifest-path apps/desktop/Cargo.toml --all-targets --locked -- -D warnings
 
   build:
     name: Build Windows installer
-    # tag（发版）/ PR / 手动触发时打包；push main/master 只跑 test
+    # tag（发版）/ PR / 手动触发时打包；push main/master 只跑 test 与 Rust desktop-test
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
         with:
-          node-version: "22"
-          cache: npm
+          workspaces: apps/desktop
 
-      - name: Install dependencies
-        run: npm ci
+      - name: Verify desktop version matches tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: powershell
+        run: |
+          $tag = "${{ github.ref_name }}".TrimStart('v')
+          $manifest = Get-Content -Raw -LiteralPath 'apps/desktop/Cargo.toml'
+          if ($manifest -notmatch '(?m)^version\s*=\s*"([^"]+)"') {
+            throw "无法从 apps/desktop/Cargo.toml 读取版本号"
+          }
+          if ($Matches[1] -ne $tag) {
+            throw "桌面端 Cargo.toml 版本 $($Matches[1]) 与 tag v$tag 不一致"
+          }
+          $package = Get-Content -Raw -LiteralPath 'package.json' | ConvertFrom-Json
+          if ($package.version -ne $tag) {
+            throw "根 package.json 版本 $($package.version) 与 tag v$tag 不一致"
+          }
 
-      - name: Build all
-        run: npm run build
+      - name: Install NSIS
+        run: choco install nsis --no-progress -y
 
-      - name: Package desktop installer
-        run: npm run package -w nasdaq100-desktop -- --publish never
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - name: Build and package Windows installer
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File apps/desktop/scripts/package.ps1
 
       - name: Upload installer artifact
         uses: actions/upload-artifact@v4
@@ -94,9 +132,7 @@ jobs:
           name: installers-windows
           path: |
             apps/desktop/dist/*.exe
-            apps/desktop/dist/*.zip
             apps/desktop/dist/*.yml
-            apps/desktop/dist/*.blockmap
           if-no-files-found: warn
 
   release:
@@ -128,7 +164,7 @@ jobs:
           ./ossutil config -e oss-cn-beijing.aliyuncs.com -i "$OSS_ACCESS_KEY_ID" -k "$OSS_ACCESS_KEY_SECRET"
           VERSION="${GITHUB_REF_NAME#v}"
           mkdir -p upload-oss "upload-oss/v${VERSION}"
-          # Flatten downloaded artifacts, keep latest*.yml at the feed root, and archive binaries under vX.Y.Z/.
+          # The Rust packager writes final vX.Y.Z/ feed URLs. Keep latest*.yml at the feed root.
           while IFS= read -r f; do
             case "$(basename "$f")" in
               latest*.yml) cp "$f" upload-oss/ ;;
@@ -136,12 +172,8 @@ jobs:
             esac
           done < <(find artifacts -type f)
           test -f upload-oss/latest.yml
-          for yml in upload-oss/latest*.yml; do
-            [ -f "$yml" ] || continue
-            sed -i -E "s#(url|path): #\1: v${VERSION}/#" "$yml"
-          done
           ./ossutil cp -rf upload-oss/ oss://fryappstore/nasdaq100/
-          # Verify the public feed and installer are reachable by electron-updater.
+          # Verify the public feed and installer are reachable.
           curl -fsSL "https://fryappstore.oss-cn-beijing.aliyuncs.com/nasdaq100/latest.yml" -o /tmp/latest-oss.yml
           grep -q "version: ${VERSION}" /tmp/latest-oss.yml
           grep -q "v${VERSION}/" /tmp/latest-oss.yml

@@ -1,4 +1,4 @@
-﻿node_modules/
+node_modules/
 dist/
 out/
 logs/
@@ -10,4 +10,6 @@ logs/
 !.env.example
 .chrome-*/
 .buildtmp/
+target/
+apps/desktop/dist/
 .DS_Store

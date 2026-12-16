@@ -2,25 +2,29 @@
   "name": "trader",
   "version": "2.13.0",
   "private": true,
-  "description": "多资产基金/定投投资平台：一个后端、一个 Web 端、一个 Windows 桌面端",
+  "description": "多资产基金/定投投资平台：一个后端、一个 Web 端、一个纯 Rust 原生 Windows 桌面端",
   "workspaces": [
-    "apps/*",
+    "apps/server",
+    "apps/web",
     "packages/*"
   ],
   "scripts": {
     "dev": "concurrently -k -n server,web -c blue,green \"npm run dev -w @trader/server\" \"npm run dev -w @trader/web\"",
     "dev:server": "npm run dev -w @trader/server",
     "dev:web": "npm run dev -w @trader/web",
-    "dev:desktop": "npm run dev -w nasdaq100-desktop",
-    "build": "npm run build -w @trader/web && npm run build -w @trader/server && npm run build -w nasdaq100-desktop",
+    "dev:desktop": "cargo run --manifest-path apps/desktop/Cargo.toml",
+    "build": "npm run build:web && npm run build:server",
+    "build:all": "npm run build && npm run build:desktop",
     "build:web": "npm run build -w @trader/web",
     "build:server": "npm run build -w @trader/server",
-    "build:desktop": "npm run build -w nasdaq100-desktop",
-    "typecheck": "npm run typecheck -w @trader/shared && npm run typecheck -w @trader/ui && npm run typecheck -w @trader/server && npm run typecheck -w @trader/web && npm run typecheck -w nasdaq100-desktop",
+    "build:desktop": "cargo build --manifest-path apps/desktop/Cargo.toml --release",
+    "typecheck": "npm run typecheck -w @trader/shared && npm run typecheck -w @trader/ui && npm run typecheck -w @trader/server && npm run typecheck -w @trader/web",
     "test": "npm run test -w @trader/server",
-    "check": "npm run check -w @trader/shared && npm run check -w @trader/server && npm run check -w @trader/web && npm run check -w nasdaq100-desktop",
+    "test:desktop": "cargo test --manifest-path apps/desktop/Cargo.toml",
+    "check": "npm run check -w @trader/shared && npm run check -w @trader/server && npm run check -w @trader/web",
+    "check:desktop": "cargo check --manifest-path apps/desktop/Cargo.toml",
     "start": "npm run start -w @trader/server",
-    "package:desktop": "npm run package -w nasdaq100-desktop"
+    "package:desktop": "powershell -NoProfile -ExecutionPolicy Bypass -File apps/desktop/scripts/package.ps1"
   },
   "devDependencies": {
     "concurrently": "^9.2.1"
