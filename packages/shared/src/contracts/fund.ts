@@ -108,12 +108,38 @@ export type FundPlan = FundPlanInput & {
   updatedAt: string;
 };
 
+export type FundPlanHistoryStatus = "executed" | "pending" | "skipped";
+
+export type FundPlanHistoryEntry = {
+  scheduledDate: string;
+  status: FundPlanHistoryStatus;
+  /** 已执行时是实际记账金额；未执行时是当前计划金额 */
+  amount: number;
+  shares: number | null;
+  nav: number | null;
+  /** 实际记账日，未执行时为 null */
+  date: string | null;
+  transactionId: number | null;
+};
+
+export type FundPlanHistorySummary = {
+  total: number;
+  executedCount: number;
+  executedAmount: number;
+  pendingCount: number;
+  skippedCount: number;
+  truncated: boolean;
+};
+
 export type FundPlanView = FundPlan & {
   fundName: string;
   assetClass: FundAssetClass;
   pendingCount: number;
   lastExecutedDate: string | null;
   nextExecutionDate: string | null;
+  /** 最近的历史期次（新到旧）；完整数量见 historySummary.total */
+  history: FundPlanHistoryEntry[];
+  historySummary: FundPlanHistorySummary;
 };
 
 export type FundTransaction = {

@@ -133,3 +133,23 @@ describe("期初持仓输入", () => {
     expect(fundOpeningPositionInputSchema.safeParse({ fundCode: "000001", costBasis: 900 }).success).toBe(false);
   });
 });
+
+describe("期初持仓的收益口径", () => {
+  it("期初成本差不制造虚假的 TWR 日收益，但计入累计收益", () => {
+    const openingA: FundTransactionLike = {
+      id: 1, fundCode: "A", date: "2026-12-14", kind: "buy", amount: 100, shares: 50, nav: 2, fee: 0, source: "opening",
+    };
+    const openingB: FundTransactionLike = {
+      id: 2, fundCode: "B", date: "2026-12-15", kind: "buy", amount: 100, shares: 500, nav: 2, fee: 0, source: "opening",
+    };
+    const navByFund = {
+      A: [{ date: "2026-12-14", nav: 2 }],
+      B: [{ date: "2026-12-15", nav: 2 }],
+    };
+    const result = calculateFundPerformance([openingA, openingB], navByFund);
+    expect(result.summary.latestDailyReturn).toBeCloseTo(0, 8);
+    expect(result.points[2]?.cumulativeProfit).toBeCloseTo(900, 8);
+    expect(result.summary.cumulativeReturn).toBeCloseTo(0, 8);
+    expect(result.summary.cumulativeProfit).toBeCloseTo(900, 8);
+  });
+});

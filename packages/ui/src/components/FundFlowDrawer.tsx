@@ -404,7 +404,9 @@ export function FundFlowDrawer({ open, mode, fund, plan, initialCategory, onClos
                     aria-invalid={Boolean(fieldErrors.startDate)}
                     onChange={(event) => { setPlanForm((prev) => ({ ...prev, startDate: event.target.value })); clearFieldError("startDate"); }}
                   />
-                  {fieldErrors.startDate && <div className="field-error" role="alert">{fieldErrors.startDate}</div>}
+                  {fieldErrors.startDate
+                    ? <div className="field-error" role="alert">{fieldErrors.startDate}</div>
+                    : <small>可以早于今天；开启“到期自动生成买入”后，保存时会按历史净值补记已到期期次的份额。</small>}
                 </div>
               </div>
 

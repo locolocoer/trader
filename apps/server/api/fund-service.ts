@@ -13,6 +13,8 @@ import {
   type FundPerformancePoint,
   type FundPerformanceSummary,
   type FundPlan,
+  type FundPlanHistoryEntry,
+  type FundPlanHistorySummary,
   type FundPlanInput,
   type FundPlanView,
   type FundPosition,
@@ -27,6 +29,7 @@ import {
   nextPlanDate,
   resolvePlanExecutions,
   type FundNavPoint,
+  type PlanExecution,
   type FundPositionInput,
   type FundTransactionLike,
 } from "@trader/shared/fund";
@@ -34,6 +37,71 @@ import { fundNavHistory, fundPlans, fundTransactions, funds, type FundPlanRow, t
 import { getDb } from "./queries/connection";
 import { fetchFundProfile, fetchFullNavHistory, fetchRecentNav, type FundProfile, type FundNavSourcePoint } from "./fund-source";
 import { log } from "./lib/logger";
+
+const PLAN_HISTORY_LIMIT = 120;
+
+function buildPlanHistory(
+  plan: FundPlan,
+  executions: PlanExecution[],
+  transactions: FundTransactionRow[],
+): { history: FundPlanHistoryEntry[]; historySummary: FundPlanHistorySummary } {
+  const executedByScheduled = new Map<string, FundTransactionRow>();
+  for (const tx of transactions) {
+    if (!tx.scheduledDate) continue;
+    const previous = executedByScheduled.get(tx.scheduledDate);
+    if (!previous || tx.id > previous.id) executedByScheduled.set(tx.scheduledDate, tx);
+  }
+  const entries: FundPlanHistoryEntry[] = [];
+  const seen = new Set<string>();
+  const dueStatus = plan.enabled && plan.autoExecute ? "pending" : "skipped";
+  for (const execution of executions) {
+    seen.add(execution.scheduledDate);
+    const tx = executedByScheduled.get(execution.scheduledDate);
+    entries.push(tx
+      ? {
+          scheduledDate: execution.scheduledDate,
+          status: "executed",
+          amount: tx.amount,
+          shares: tx.shares,
+          nav: tx.nav,
+          date: tx.date,
+          transactionId: tx.id,
+        }
+      : {
+          scheduledDate: execution.scheduledDate,
+          status: dueStatus,
+          amount: plan.amount,
+          shares: null,
+          nav: null,
+          date: null,
+          transactionId: null,
+        });
+  }
+  for (const [scheduledDate, tx] of executedByScheduled) {
+    if (seen.has(scheduledDate)) continue;
+    seen.add(scheduledDate);
+    entries.push({
+      scheduledDate,
+      status: "executed",
+      amount: tx.amount,
+      shares: tx.shares,
+      nav: tx.nav,
+      date: tx.date,
+      transactionId: tx.id,
+    });
+  }
+  entries.sort((a, b) => b.scheduledDate.localeCompare(a.scheduledDate));
+  const executed = entries.filter((entry) => entry.status === "executed");
+  const historySummary: FundPlanHistorySummary = {
+    total: entries.length,
+    executedCount: executed.length,
+    executedAmount: executed.reduce((sum, entry) => sum + entry.amount, 0),
+    pendingCount: entries.filter((entry) => entry.status === "pending").length,
+    skippedCount: entries.filter((entry) => entry.status === "skipped").length,
+    truncated: entries.length > PLAN_HISTORY_LIMIT,
+  };
+  return { history: entries.slice(0, PLAN_HISTORY_LIMIT), historySummary };
+}
 
 export function shanghaiToday(now = new Date()): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
@@ -236,6 +304,7 @@ function transactionLikes(rows: FundTransactionRow[]): FundTransactionLike[] {
     nav: row.nav,
     fee: row.fee,
     createdAt: iso(row.createdAt) ?? undefined,
+    source: row.source as FundTransaction["source"],
   }));
 }
 
@@ -423,15 +492,13 @@ export async function getFundDashboard(userId: number): Promise<FundDashboard> {
     ),
   ]));
   const fundInfoMap = new Map(fundInfos.map((fund) => [fund.code, fund]));
-  const existingKeys = new Set(transactionRows
-    .filter((row) => row.planId !== null && row.scheduledDate !== null)
-    .map((row) => `${row.planId}|${row.scheduledDate}|${row.kind}`));
   const plans: FundPlanView[] = planRows.map((row) => {
     const plan = planRowToPlan(row);
     const fundInfo = fundInfoMap.get(plan.fundCode);
     const navByDate = indexNav(navByFund[plan.fundCode] ?? []);
     const executions = resolvePlanExecutions(plan, navByDate, today);
-    const pending = executions.filter((execution) => !existingKeys.has(`${plan.id}|${execution.scheduledDate}|buy`));
+    const planTransactions = transactionRows.filter((tx) => tx.planId === plan.id && tx.scheduledDate !== null);
+    const { history, historySummary } = buildPlanHistory(plan, executions, planTransactions);
     const lastExecuted = transactionRows
       .filter((tx) => tx.planId === plan.id)
       .map((tx) => tx.date)
@@ -441,9 +508,11 @@ export async function getFundDashboard(userId: number): Promise<FundDashboard> {
       ...plan,
       fundName: fundInfo?.name ?? plan.fundCode,
       assetClass: fundInfo?.assetClass ?? "other",
-      pendingCount: pending.length,
+      pendingCount: historySummary.pendingCount,
       lastExecutedDate: lastExecuted,
       nextExecutionDate: nextPlanDate(plan, today),
+      history,
+      historySummary,
     };
   });
 
@@ -508,6 +577,15 @@ export async function createFundPlan(userId: number, input: FundPlanInput): Prom
     pendingCount: 0,
     lastExecutedDate: null,
     nextExecutionDate: nextPlanDate(plan, shanghaiToday()),
+    history: [],
+    historySummary: {
+      total: 0,
+      executedCount: 0,
+      executedAmount: 0,
+      pendingCount: 0,
+      skippedCount: 0,
+      truncated: false,
+    },
   };
 }
 
@@ -530,6 +608,12 @@ export async function updateFundPlan(userId: number, id: number, input: FundPlan
     platform: input.platform ?? null,
     note: input.note ?? null,
   }).where(and(eq(fundPlans.id, id), eq(fundPlans.userId, userId)));
+  try {
+    await syncFundNav(input.fundCode);
+  } catch (error) {
+    log.warn("fund nav sync after plan update failed", { code: input.fundCode, error: error instanceof Error ? error.message : String(error) });
+  }
+  await applyDuePlansForUser(userId, shanghaiToday());
 }
 
 export async function deleteFundPlan(userId: number, id: number): Promise<void> {

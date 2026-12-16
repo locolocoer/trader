@@ -24,6 +24,7 @@ export type FundTransactionLike = {
   nav: number;
   fee: number;
   createdAt?: string;
+  source?: "manual" | "plan" | "opening";
 };
 
 export type FundPositionInput = {
@@ -323,7 +324,7 @@ export function computeFundPositions(
 export function generateFundDailyRecords(
   transactions: FundTransactionLike[],
   navByFund: Record<string, FundNavPoint[]>,
-): { date: string; totalValue: number; netFlow: number; cumulativeBuyCost: number }[] {
+): { date: string; totalValue: number; netFlow: number; cumulativeBuyCost: number; openingGain: number }[] {
   if (!transactions.length) return [];
   const sortedTransactions = [...transactions].sort((a, b) => a.date.localeCompare(b.date));
   const firstDate = sortedTransactions[0].date;
@@ -348,11 +349,12 @@ export function generateFundDailyRecords(
   const latestNav = new Map<string, number>();
   const shares = new Map<string, number>();
   // 建仓前补一个零市值基准点，让首笔买入的手续费/成本差进入累计收益，避免 TWR 与持仓收益差一笔费用。
-  const records: { date: string; totalValue: number; netFlow: number; cumulativeBuyCost: number }[] = [{
+  const records: { date: string; totalValue: number; netFlow: number; cumulativeBuyCost: number; openingGain: number }[] = [{
     date: formatDate(parseDate(firstDate) - DAY_MS),
     totalValue: 0,
     netFlow: 0,
     cumulativeBuyCost: 0,
+    openingGain: 0,
   }];
   let transactionIndex = 0;
   let cumulativeBuyCost = 0;
@@ -380,12 +382,25 @@ export function generateFundDailyRecords(
       totalValue += quantity * (latestNav.get(code) ?? 0);
     }
   let netFlow = 0;
+  let openingGain = 0;
   for (const t of sortedTransactions) {
     if (t.date !== date) continue;
-    netFlow += t.kind === "buy" ? t.amount + t.fee : -(t.amount - t.fee);
-    if (t.kind === "buy") cumulativeBuyCost += t.amount + t.fee;
+    if (t.kind === "buy") {
+      cumulativeBuyCost += t.amount + t.fee;
+      if (t.source === "opening") {
+        // 期初持仓的成本可能远高于当前净值。TWR 只把期初市值作为新的本金，
+        // 成本与期初市值之间的差额仍计入累计收益，但不当作某一天的净值涨跌。
+        const marketValue = t.shares * t.nav;
+        netFlow += marketValue;
+        openingGain += marketValue - (t.amount + t.fee);
+      } else {
+        netFlow += t.amount + t.fee;
+      }
+    } else {
+      netFlow += -(t.amount - t.fee);
+    }
   }
-  records.push({ date, totalValue, netFlow, cumulativeBuyCost });
+  records.push({ date, totalValue, netFlow, cumulativeBuyCost, openingGain });
   }
   return records;
 }

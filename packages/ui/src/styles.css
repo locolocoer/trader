@@ -485,6 +485,19 @@ button { -webkit-tap-highlight-color: transparent; }
 .plan-item-side { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; margin-left: auto; }
 .plan-item-tags, .plan-item-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 .plan-item-note { flex: 1 1 100%; color: var(--text-muted); font-size: 12px; line-height: 1.5; }
+.plan-history { flex: 1 1 100%; min-width: 0; padding-top: 8px; border-top: 1px solid rgba(255, 255, 255, .055); }
+.plan-history > summary { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 5px 14px; cursor: pointer; list-style: none; color: var(--text-secondary); font-size: 12.5px; }
+.plan-history > summary::-webkit-details-marker { display: none; }
+.plan-history-title { display: inline-flex; align-items: center; gap: 6px; color: var(--text-primary); font-weight: 500; }
+.plan-history-title::before { content: "▸"; display: inline-block; color: var(--text-muted); transition: transform .15s ease; }
+.plan-history[open] .plan-history-title::before { transform: rotate(90deg); }
+.plan-history-meta { color: var(--text-muted); font-size: 11.5px; line-height: 1.6; }
+.plan-history-body { margin-top: 10px; max-height: 300px; overflow: auto; border: 1px solid var(--border); border-radius: 10px; background: rgba(0, 0, 0, .12); }
+.plan-history-table { min-width: 560px; font-size: 12px; }
+.plan-history-table th { padding: 9px 10px 7px; }
+.plan-history-table td { padding: 8px 10px; font-size: 12px; }
+.plan-history-table td:last-child { color: var(--text-muted); }
+.plan-history-empty { margin: 10px 0 2px; color: var(--text-muted); font-size: 12px; line-height: 1.6; }
 .detail-panel .fund-account-tx { max-height: 360px; }
 
 /* Forms and feedback */

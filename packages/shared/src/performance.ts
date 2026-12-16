@@ -14,6 +14,8 @@ export type DailyPerformanceRecord = {
   date: string;
   totalValue: number;
   netFlow: number;
+  /** 期初持仓在成本与期初市值之间的差额；计入累计收益，但不进入 TWR 日收益 */
+  openingGain?: number;
   assetFlows?: AssetPerformanceBreakdown;
   assetEarnings?: AssetPerformanceBreakdown;
   platformBreakdown?: RegistrationPlatformBreakdown;
@@ -58,6 +60,7 @@ export function calculatePerformance(
 
   let factor = 1;
   let flowsAfterBaseline = 0;
+  let openingGainsAfterBaseline = 0;
   const first = sorted[0];
   const firstItemizedProfit = first.assetEarnings
     ? Object.values(first.assetEarnings).reduce((sum, value) => sum + value, 0)
@@ -85,10 +88,11 @@ export function calculatePerformance(
 
     const previous = sorted[index - 1];
     flowsAfterBaseline += record.netFlow;
+    openingGainsAfterBaseline += record.openingGain ?? 0;
     const profit = record.totalValue - previous.totalValue - record.netFlow;
     const dailyReturn = previous.totalValue > 0 ? profit / previous.totalValue : null;
     if (dailyReturn !== null) factor = Math.max(0, factor * (1 + dailyReturn));
-    const cumulativeProfit = (firstItemizedProfit ?? 0) + record.totalValue - first.totalValue - flowsAfterBaseline;
+    const cumulativeProfit = (firstItemizedProfit ?? 0) + record.totalValue - first.totalValue - flowsAfterBaseline + openingGainsAfterBaseline;
     return {
       ...record,
       profit,

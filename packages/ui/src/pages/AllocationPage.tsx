@@ -455,6 +455,7 @@ export function AllocationPage(): JSX.Element {
                             <div className="plan-item-tags">
                               {plan.enabled ? <span className="tag tag-on">启用</span> : <span className="tag">已停用</span>}
                               {plan.pendingCount > 0 && <span className="tag tag-warn">待执行 {plan.pendingCount} 期</span>}
+                              {plan.historySummary.skippedCount > 0 && <span className="tag">未执行 {plan.historySummary.skippedCount} 期</span>}
                               {!plan.autoExecute && <span className="tag">仅记录</span>}
                             </div>
                             <div className="plan-item-actions">
@@ -471,6 +472,52 @@ export function AllocationPage(): JSX.Element {
                           {(plan.platform || plan.note) && (
                             <div className="plan-item-note">{[plan.platform, plan.note].filter(Boolean).join(" · ")}</div>
                           )}
+                          <details className="plan-history">
+                            <summary>
+                              <span className="plan-history-title">历史明细</span>
+                              <span className="plan-history-meta">
+                                已执行 {plan.historySummary.executedCount} 期 · 累计 {formatMoney(plan.historySummary.executedAmount)}
+                                {plan.historySummary.pendingCount > 0 ? ` · 待执行 ${plan.historySummary.pendingCount} 期` : ""}
+                                {plan.historySummary.skippedCount > 0 ? ` · 未执行 ${plan.historySummary.skippedCount} 期` : ""}
+                              </span>
+                            </summary>
+                            {plan.history.length === 0 ? (
+                              <p className="plan-history-empty">还没有到期的定投期次；开始日期早于今天时，到期期次会按历史净值补记。</p>
+                            ) : (
+                              <div className="plan-history-body">
+                                <table className="data-table plan-history-table">
+                                  <thead>
+                                    <tr><th>期次</th><th className="num">金额</th><th>状态</th><th>记账信息</th></tr>
+                                  </thead>
+                                  <tbody>
+                                    {plan.history.map((entry) => (
+                                      <tr key={`${entry.scheduledDate}-${entry.transactionId ?? entry.status}`}>
+                                        <td>{entry.scheduledDate}</td>
+                                        <td className="num">{formatMoney(entry.amount)}</td>
+                                        <td>
+                                          {entry.status === "executed"
+                                            ? <span className="tag tag-on">已执行</span>
+                                            : entry.status === "pending"
+                                              ? <span className="tag tag-warn">待执行</span>
+                                              : <span className="tag">未执行</span>}
+                                        </td>
+                                        <td>
+                                          {entry.status === "executed"
+                                            ? `${entry.date ?? "—"}${entry.shares !== null ? ` · ${formatNumber(entry.shares, 4)} 份` : ""}${entry.nav !== null ? ` · 净值 ${formatNumber(entry.nav, 4)}` : ""}`
+                                            : entry.status === "pending"
+                                              ? "等待自动补记"
+                                              : plan.autoExecute ? "计划已停用" : "自动生成已关闭"}
+                                        </td>
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                </table>
+                                {plan.historySummary.truncated && (
+                                  <p className="field-hint">仅展示最近 {plan.history.length} 期，共 {plan.historySummary.total} 期；完整已执行记录可在“交易流水”查看。</p>
+                                )}
+                              </div>
+                            )}
+                          </details>
                         </div>
                       ))}
                     </div>
