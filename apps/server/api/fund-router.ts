@@ -1,7 +1,6 @@
 import { z } from "zod";
 import {
   fundAllocationInputSchema,
-  fundImportLegacyInputSchema,
   fundManualTransactionInputSchema,
   fundPlanInputSchema,
   fundResolveInputSchema,
@@ -14,7 +13,6 @@ import {
   deleteFundPlan,
   deleteManualFundTransaction,
   getFundDashboard,
-  importLegacyCategory,
   refreshFundData,
   resolveFund,
   setFundAllocation,
@@ -36,9 +34,6 @@ export const fundRouter = createRouter({
       await setFundAllocation(input.code, input.allocationKey);
       return { ok: true };
     }),
-  importLegacy: authedQuery
-    .input(fundImportLegacyInputSchema)
-    .mutation(({ ctx, input }) => importLegacyCategory(ctx.user.id, input.categoryKey, input.code, input.amount)),
   plan: createRouter({
     create: authedQuery
       .input(fundPlanInputSchema)

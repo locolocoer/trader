@@ -1,41 +1,39 @@
 {
-    "name":  "@trader/server",
-    "version":  "1.2.0",
-    "private":  true,
-    "type":  "module",
-    "description":  "统一后端：Hono + tRPC + MariaDB，供 Web 与桌面端共用",
-    "scripts":  {
-                    "dev":  "tsx watch api/runtime.ts",
-                    "build":  "esbuild api/runtime.ts --platform=node --bundle --format=esm --outfile=dist/boot.js --banner:js=\"import { createRequire } from \u0027module\u0027;const require = createRequire(import.meta.url);\"",
-                    "start":  "NODE_ENV=production node dist/boot.js",
-                    "typecheck":  "tsc --noEmit",
-                    "check":  "npm run typecheck \u0026\u0026 npm run test",
-                    "test":  "vitest run",
-                    "db:init":  "mariadb --skip-ssl -h 127.0.0.1 -P 3307 -u app -papp_local_pw nasdaq100 \u003c db/local-schema.sql",
-                    "db:generate":  "drizzle-kit generate",
-                    "db:migrate":  "drizzle-kit migrate"
-                },
-    "dependencies":  {
-                         "@ai-sdk/openai-compatible":  "2.0.78",
-                         "@hono/node-server":  "^1.14.3",
-                         "@trader/shared":  "*",
-                         "@trpc/server":  "11.19.0",
-                         "ai":  "6.0.290",
-                         "cookie":  "^1.1.1",
-                         "dotenv":  "^17.2.3",
-                         "drizzle-orm":  "^0.45.1",
-                         "hono":  "^4.8.3",
-                         "jose":  "6.1.3",
-                         "mysql2":  "^3.14.1",
-                         "superjson":  "^2.2.6",
-                         "zod":  "^4.3.5"
-                     },
-    "devDependencies":  {
-                            "@types/node":  "^24.10.1",
-                            "drizzle-kit":  "^0.31.8",
-                            "esbuild":  "^0.27.2",
-                            "tsx":  "^4.20.6",
-                            "typescript":  "~5.9.3",
-                            "vitest":  "^4.0.16"
-                        }
+  "name": "@trader/server",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "description": "统一后端：Hono + tRPC + MariaDB，供 Web 与桌面端共用",
+  "scripts": {
+    "dev": "tsx watch api/runtime.ts",
+    "build": "esbuild api/runtime.ts --platform=node --bundle --format=esm --outfile=dist/boot.js --banner:js=\"import { createRequire } from 'module';const require = createRequire(import.meta.url);\"",
+    "start": "NODE_ENV=production node dist/boot.js",
+    "typecheck": "tsc --noEmit",
+    "check": "npm run typecheck && npm run test",
+    "test": "vitest run",
+    "db:init": "mariadb --skip-ssl -h 127.0.0.1 -P 3307 -u app -papp_local_pw nasdaq100 < db/local-schema.sql",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "drizzle-kit migrate"
+  },
+  "dependencies": {
+    "@hono/node-server": "^1.14.3",
+    "@trader/shared": "*",
+    "@trpc/server": "11.19.0",
+    "cookie": "^1.1.1",
+    "dotenv": "^17.2.3",
+    "drizzle-orm": "^0.45.1",
+    "hono": "^4.8.3",
+    "jose": "6.1.3",
+    "mysql2": "^3.14.1",
+    "superjson": "^2.2.6",
+    "zod": "^4.3.5"
+  },
+  "devDependencies": {
+    "@types/node": "^24.10.1",
+    "drizzle-kit": "^0.31.8",
+    "esbuild": "^0.27.2",
+    "tsx": "^4.20.6",
+    "typescript": "~5.9.3",
+    "vitest": "^4.0.16"
+  }
 }

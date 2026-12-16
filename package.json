@@ -1,31 +1,31 @@
 {
-    "name":  "trader",
-    "version":  "1.2.0",
-    "private":  true,
-    "description":  "多资产基金/定投投资平台：一个后端、一个 Web 端、一个 Windows 桌面端",
-    "workspaces":  [
-                       "apps/*",
-                       "packages/*"
-                   ],
-    "scripts":  {
-                    "dev":  "concurrently -k -n server,web -c blue,green \"npm run dev -w @trader/server\" \"npm run dev -w @trader/web\"",
-                    "dev:server":  "npm run dev -w @trader/server",
-                    "dev:web":  "npm run dev -w @trader/web",
-                    "dev:desktop":  "npm run dev -w nasdaq100-desktop",
-                    "build":  "npm run build -w @trader/web \u0026\u0026 npm run build -w @trader/server \u0026\u0026 npm run build -w nasdaq100-desktop",
-                    "build:web":  "npm run build -w @trader/web",
-                    "build:server":  "npm run build -w @trader/server",
-                    "build:desktop":  "npm run build -w nasdaq100-desktop",
-                    "typecheck":  "npm run typecheck -w @trader/shared \u0026\u0026 npm run typecheck -w @trader/server \u0026\u0026 npm run typecheck -w @trader/web \u0026\u0026 npm run typecheck -w nasdaq100-desktop",
-                    "test":  "npm run test -w @trader/server",
-                    "check":  "npm run check -w @trader/shared \u0026\u0026 npm run check -w @trader/server \u0026\u0026 npm run check -w @trader/web \u0026\u0026 npm run check -w nasdaq100-desktop",
-                    "start":  "npm run start -w @trader/server",
-                    "package:desktop":  "npm run package -w nasdaq100-desktop"
-                },
-    "devDependencies":  {
-                            "concurrently":  "^9.2.1"
-                        },
-    "optionalDependencies":  {
-                                 "@rollup/rollup-linux-x64-gnu":  "4.71.1"
-                             }
+  "name": "trader",
+  "version": "2.0.0",
+  "private": true,
+  "description": "多资产基金/定投投资平台：一个后端、一个 Web 端、一个 Windows 桌面端",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -k -n server,web -c blue,green \"npm run dev -w @trader/server\" \"npm run dev -w @trader/web\"",
+    "dev:server": "npm run dev -w @trader/server",
+    "dev:web": "npm run dev -w @trader/web",
+    "dev:desktop": "npm run dev -w nasdaq100-desktop",
+    "build": "npm run build -w @trader/web && npm run build -w @trader/server && npm run build -w nasdaq100-desktop",
+    "build:web": "npm run build -w @trader/web",
+    "build:server": "npm run build -w @trader/server",
+    "build:desktop": "npm run build -w nasdaq100-desktop",
+    "typecheck": "npm run typecheck -w @trader/shared && npm run typecheck -w @trader/ui && npm run typecheck -w @trader/server && npm run typecheck -w @trader/web && npm run typecheck -w nasdaq100-desktop",
+    "test": "npm run test -w @trader/server",
+    "check": "npm run check -w @trader/shared && npm run check -w @trader/server && npm run check -w @trader/web && npm run check -w nasdaq100-desktop",
+    "start": "npm run start -w @trader/server",
+    "package:desktop": "npm run package -w nasdaq100-desktop"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.1"
+  },
+  "optionalDependencies": {
+    "@rollup/rollup-linux-x64-gnu": "4.71.1"
+  }
 }

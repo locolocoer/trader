@@ -3,7 +3,6 @@ import app from "./boot";
 import { env } from "./lib/env";
 import { log } from "./lib/logger";
 import { serveStaticFiles } from "./lib/vite";
-import { startQuantPaperScheduler } from "./quant-paper";
 import { startFundScheduler } from "./fund-service";
 
 if (env.isProduction) {
@@ -16,6 +15,5 @@ const hostname = process.env.HOST || undefined;
 
 serve({ fetch: app.fetch, port, ...(hostname ? { hostname } : {}) }, () => {
   log.info(`Server running on http://${hostname ?? "localhost"}:${port}/`);
-  startQuantPaperScheduler();
   startFundScheduler();
 });

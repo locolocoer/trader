@@ -175,26 +175,13 @@ export type FundPerformanceSummary = {
   latestDailyReturn: number | null;
 };
 
-export type FundAssetClassSummary = {
-  assetClass: FundAssetClass;
-  label: string;
-  marketValue: number;
-  weight: number;
-  profit: number;
-  fundCount: number;
-};
-
 export type FundCategorySummary = {
   key: FundAllocationKey;
   label: string;
   target: number | null;
   color: string;
-  /** 旧版按分类登记的尚未拆分到基金的金额 */
-  legacyValue: number;
   /** 本分类下各基金账本的当前市值合计 */
-  fundMarketValue: number;
-  /** 分类合计 = legacyValue + fundMarketValue */
-  totalValue: number;
+  marketValue: number;
   weight: number;
   fundCount: number;
   profit: number;
@@ -217,9 +204,7 @@ export type FundDashboard = {
     totalReturn: number;
     totalBuyCost: number;
   };
-  assetClasses: FundAssetClassSummary[];
   categories: FundCategorySummary[];
-  combinedValue: number;
   performance: {
     points: FundPerformancePoint[];
     summary: FundPerformanceSummary;
@@ -232,12 +217,6 @@ export const fundResolveInputSchema = z.object({ code: fundCodeSchema });
 export const fundAllocationInputSchema = z.object({
   code: fundCodeSchema,
   allocationKey: fundAllocationKeySchema,
-});
-
-export const fundImportLegacyInputSchema = z.object({
-  categoryKey: fundAllocationKeySchema,
-  code: fundCodeSchema,
-  amount: z.number().finite().positive().max(1_000_000_000),
 });
 
 export const fundManualTransactionInputSchema = z.object({
