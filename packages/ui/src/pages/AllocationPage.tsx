@@ -1,93 +1,279 @@
-import { useState, type JSX } from "react";
-import { FUND_ALLOCATION_META, type FundAllocationKey } from "@trader/shared/contracts/fund";
+import { useEffect, useRef, useState, type JSX } from "react";
+import {
+  FUND_ALLOCATION_META,
+  type FundAllocationKey, type FundPlanInput, type FundPlanView,
+} from "@trader/shared/contracts/fund";
 import { describePlanFrequency } from "@trader/shared/fund";
-import { useTraderApi, useAppNavigation } from "../context";
+import { useTraderApi } from "../context";
 import { useFundDashboard } from "../hooks";
 import {
   formatDateTime, formatMoney, formatNumber, formatPercent, formatSignedMoney, formatWeight, toneClass,
 } from "../format";
 import { PageHeader } from "../shell";
+import { ConfirmDialog } from "../components/ConfirmDialog";
+import { FundFlowDrawer } from "../components/FundFlowDrawer";
+
+type DrawerState =
+  | { mode: "addFund"; initialCategory?: FundAllocationKey }
+  | { mode: "plan"; fundCode: string }
+  | { mode: "editPlan"; planId: number; fundCode: string }
+  | { mode: "manual"; fundCode: string };
+
+type DeleteState =
+  | { kind: "plan"; id: number; title: string; description: string }
+  | { kind: "transaction"; id: number; title: string; description: string };
+
+type NoticeState = { tone: "success" | "error"; text: string };
+
+function readSelectedFund(): string {
+  try { return window.localStorage.getItem("trader-selected-fund") ?? ""; } catch { return ""; }
+}
+
+function planInputFromView(plan: FundPlanView, overrides: Partial<FundPlanInput> = {}): FundPlanInput {
+  return {
+    fundCode: plan.fundCode,
+    amount: plan.amount,
+    frequency: plan.frequency,
+    weekday: plan.weekday ?? null,
+    dayOfMonth: plan.dayOfMonth ?? null,
+    startDate: plan.startDate,
+    endDate: plan.endDate ?? null,
+    enabled: plan.enabled,
+    autoExecute: plan.autoExecute,
+    platform: plan.platform ?? null,
+    note: plan.note ?? null,
+    ...overrides,
+  };
+}
+
+function Chevron({ open }: { open: boolean }): JSX.Element {
+  return (
+    <svg className={`tree-chevron ${open ? "is-open" : ""}`} viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M3.5 6l4.5 4.5L12.5 6" />
+    </svg>
+  );
+}
+
+function PlusIcon(): JSX.Element {
+  return (
+    <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+      <path d="M8 3v10M3 8h10" />
+    </svg>
+  );
+}
 
 export function AllocationPage(): JSX.Element {
   const api = useTraderApi();
-  const navigate = useAppNavigation();
   const { data, setData, loading, error, reload } = useFundDashboard(api);
+  const [selectedCode, setSelectedCode] = useState(readSelectedFund);
+  const [expanded, setExpanded] = useState<Set<FundAllocationKey>>(new Set());
+  const [search, setSearch] = useState("");
+  const [detailTab, setDetailTab] = useState<"plans" | "transactions">("plans");
+  const [drawer, setDrawer] = useState<DrawerState | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<DeleteState | null>(null);
+  const [notice, setNotice] = useState<NoticeState | null>(null);
+  const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
-  const [actionError, setActionError] = useState("");
+  const pendingSelection = useRef<string | null>(null);
+  const expandedInitialized = useRef(false);
+  const autoTabCode = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!data || expandedInitialized.current) return;
+    expandedInitialized.current = true;
+    setExpanded(new Set(data.categories.filter((category) => category.fundCount > 0).map((category) => category.key)));
+  }, [data]);
+
+  useEffect(() => {
+    if (!data) return;
+    if (pendingSelection.current) {
+      const code = pendingSelection.current;
+      const exists = data.funds.some((fund) => fund.code === code) || data.positions.some((position) => position.code === code);
+      if (!exists) return;
+      pendingSelection.current = null;
+      return;
+    }
+    const available = data.funds.some((fund) => fund.code === selectedCode) || data.positions.some((position) => position.code === selectedCode);
+    if (!available) {
+      setSelectedCode(data.positions[0]?.code ?? data.funds[0]?.code ?? "");
+    }
+  }, [data, selectedCode]);
+
+  useEffect(() => {
+    if (!selectedCode || !data) return;
+    if (autoTabCode.current === selectedCode) return;
+    autoTabCode.current = selectedCode;
+    const hasPlans = data.plans.some((plan) => plan.fundCode === selectedCode);
+    const hasTransactions = data.transactions.some((tx) => tx.fundCode === selectedCode);
+    setDetailTab(!hasPlans && hasTransactions ? "transactions" : "plans");
+  }, [data, selectedCode]);
+
+  useEffect(() => {
+    try {
+      if (selectedCode) window.localStorage.setItem("trader-selected-fund", selectedCode);
+      else window.localStorage.removeItem("trader-selected-fund");
+    } catch { /* ignore */ }
+  }, [selectedCode]);
+
+  useEffect(() => {
+    if (!notice || notice.tone !== "success") return;
+    const timer = window.setTimeout(() => setNotice(null), 6000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
 
   const refresh = async (): Promise<void> => {
     setRefreshing(true);
-    setActionError("");
+    setNotice(null);
     try {
       setData(await api.refreshFunds());
+      setNotice({ tone: "success", text: "已刷新净值并执行到期计划" });
     } catch (cause) {
-      setActionError(cause instanceof Error ? cause.message : String(cause));
+      setNotice({ tone: "error", text: cause instanceof Error ? cause.message : String(cause) });
     } finally {
       setRefreshing(false);
     }
   };
 
-  const changeCategory = async (code: string, allocationKey: FundAllocationKey): Promise<void> => {
-    setActionError("");
+  const changeCategory = async (code: string, category: FundAllocationKey): Promise<void> => {
+    if (busy) return;
+    setBusy(true);
+    setNotice(null);
     try {
-      await api.setFundAllocation(code, allocationKey);
+      await api.setFundAllocation(code, category);
+      setExpanded((prev) => new Set(prev).add(category));
       await reload();
+      setNotice({ tone: "success", text: `已把基金移到「${FUND_ALLOCATION_META[category].label}」` });
     } catch (cause) {
-      setActionError(cause instanceof Error ? cause.message : String(cause));
+      setNotice({ tone: "error", text: cause instanceof Error ? cause.message : String(cause) });
+    } finally {
+      setBusy(false);
     }
   };
 
-  const removeTransaction = async (id: number): Promise<void> => {
-    if (!window.confirm("删除这条手动补录的交易记录？定投自动生成的记录不能在这里删除。")) return;
-    setActionError("");
+  const togglePlan = async (plan: FundPlanView): Promise<void> => {
+    if (busy) return;
+    setBusy(true);
+    setNotice(null);
     try {
-      await api.deleteTransaction(id);
+      await api.updatePlan(plan.id, planInputFromView(plan, { enabled: !plan.enabled }));
       await reload();
+      setNotice({ tone: "success", text: plan.enabled ? "定投计划已停用" : "定投计划已启用" });
     } catch (cause) {
-      setActionError(cause instanceof Error ? cause.message : String(cause));
+      setNotice({ tone: "error", text: cause instanceof Error ? cause.message : String(cause) });
+    } finally {
+      setBusy(false);
     }
+  };
+
+  const confirmDelete = async (): Promise<void> => {
+    if (!pendingDelete || busy) return;
+    setBusy(true);
+    setNotice(null);
+    try {
+      if (pendingDelete.kind === "plan") await api.deletePlan(pendingDelete.id);
+      else await api.deleteTransaction(pendingDelete.id);
+      setPendingDelete(null);
+      await reload();
+      setNotice({ tone: "success", text: pendingDelete.kind === "plan" ? "定投计划已删除，历史交易保留" : "交易记录已删除，基金账本已重算" });
+    } catch (cause) {
+      setPendingDelete(null);
+      setNotice({ tone: "error", text: cause instanceof Error ? cause.message : String(cause) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDrawerSaved = (code: string, message: string, category: FundAllocationKey, action: "plan" | "manual"): void => {
+    pendingSelection.current = code;
+    setDrawer(null);
+    setSearch("");
+    setSelectedCode(code);
+    setExpanded((prev) => new Set(prev).add(category));
+    setDetailTab(action === "plan" ? "plans" : "transactions");
+    autoTabCode.current = code;
+    setNotice({ tone: "success", text: message });
+    void reload();
+  };
+
+  const selectFund = (code: string): void => {
+    const position = data?.positions.find((item) => item.code === code);
+    pendingSelection.current = null;
+    setSelectedCode(code);
+    if (position) setExpanded((prev) => new Set(prev).add(position.allocationKey));
+    if (window.matchMedia("(max-width: 900px)").matches) {
+      window.setTimeout(() => document.getElementById("fund-detail")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
+    }
+  };
+
+  const toggleCategory = (key: FundAllocationKey): void => {
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
   };
 
   const header = (
     <PageHeader
       eyebrow="PORTFOLIO"
       title="资产配置"
-      subtitle="现有分类保留不变；每只基金归入其中一个分类，并拥有自己的账本和定投计划。"
+      subtitle="按现有分类管理基金账本；选择左侧基金，即可在右侧设置定投、补录交易和查看收益。"
       actions={(
         <>
-          <button type="button" className="btn" disabled={refreshing} onClick={() => void refresh()}>
+          <button type="button" className="btn" disabled={!data || refreshing} onClick={() => void refresh()}>
             {refreshing ? "同步中…" : "刷新净值并执行计划"}
           </button>
-          <button type="button" className="btn primary" onClick={() => navigate("plans")}>管理定投计划</button>
+          <button type="button" className="btn primary" disabled={!data} onClick={() => setDrawer({ mode: "addFund" })}>
+            <PlusIcon /> 添加基金
+          </button>
         </>
       )}
     />
   );
 
   if (loading && !data) {
-    return <div className="page">{header}<div className="panel empty-panel">正在读取基金账本…</div></div>;
+    return <div className="page">{header}<div className="panel loading-panel"><span className="spinner" aria-hidden="true" />正在读取基金账本…</div></div>;
   }
   if (error && !data) {
     return (
       <div className="page">
         {header}
-        <div className="panel empty-panel">
-          <div className="error-note">基金账本加载失败：{error}</div>
-          <button type="button" className="btn" onClick={() => void reload()}>重试</button>
-        </div>
+        <div className="panel empty-panel"><div className="error-note">基金账本加载失败：{error}</div><button type="button" className="btn" onClick={() => void reload()}>重试</button></div>
       </div>
     );
   }
   if (!data) return <div className="page">{header}</div>;
 
-  const summary = data.performance.summary;
-  const hasAnyFund = data.funds.length > 0 || data.plans.length > 0;
+  const query = search.trim().toLowerCase();
+  const visibleCategories = data.categories
+    .map((category) => ({
+      ...category,
+      funds: query ? category.funds.filter((fund) => fund.name.toLowerCase().includes(query) || fund.code.toLowerCase().includes(query)) : category.funds,
+    }))
+    .filter((category) => !query || category.funds.length > 0);
+  const selectedFund = data.funds.find((fund) => fund.code === selectedCode) ?? null;
+  const selectedPosition = data.positions.find((position) => position.code === selectedCode) ?? null;
+  const selectedPlans = selectedPosition ? data.plans.filter((plan) => plan.fundCode === selectedPosition.code) : [];
+  const selectedTransactions = selectedPosition ? data.transactions.filter((tx) => tx.fundCode === selectedPosition.code) : [];
+  const planCountByCode = new Map<string, number>();
+  for (const plan of data.plans) planCountByCode.set(plan.fundCode, (planCountByCode.get(plan.fundCode) ?? 0) + 1);
+  const activePlans = data.plans.filter((plan) => plan.enabled);
+  const pendingTotal = activePlans.reduce((sum, plan) => sum + plan.pendingCount, 0);
+  const nextPlanDate = activePlans.map((plan) => plan.nextExecutionDate).filter((value): value is string => Boolean(value)).sort()[0] ?? null;
 
   return (
     <div className="page">
       {header}
-      {actionError && <div className="error-note">{actionError}</div>}
-      {error && <div className="error-note">{error}</div>}
+      {error && <div className="notice-banner error" role="alert"><span>刷新失败：{error}</span></div>}
+      {notice && (
+        <div className={`notice-banner ${notice.tone}`} role={notice.tone === "error" ? "alert" : "status"}>
+          <span>{notice.text}</span>
+          <button type="button" className="icon-button notice-close" aria-label="关闭提示" onClick={() => setNotice(null)}>
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
+          </button>
+        </div>
+      )}
 
       <div className="metric-grid metric-grid-4">
         <div className="metric-card">
@@ -107,131 +293,254 @@ export function AllocationPage(): JSX.Element {
         </div>
         <div className="metric-card">
           <span>时间加权收益 TWR</span>
-          <strong className={toneClass(summary.cumulativeReturn)}>{formatPercent(summary.cumulativeReturn)}</strong>
+          <strong className={toneClass(data.performance.summary.cumulativeReturn)}>{formatPercent(data.performance.summary.cumulativeReturn)}</strong>
           <small>净值更新 {formatDateTime(data.navUpdatedAt)}</small>
         </div>
       </div>
 
-      {!hasAnyFund ? (
-        <div className="panel empty-panel">
-          <div className="empty-icon">账</div>
-          <h2>还没有基金账户</h2>
-          <p>先在定投计划页添加一只基金，设置每期金额；定投计划或手动补录交易后，基金会按所属分类出现在这里。</p>
-          <button type="button" className="btn primary" onClick={() => navigate("plans")}>去添加基金和定投计划</button>
-        </div>
-      ) : (
-        <div className="fund-category-list">
-          {data.categories.map((category) => (
-            <section className="fund-category" key={category.key}>
-              <div className="fund-category-head">
-                <div className="fund-category-name">
-                  <span className="fund-category-dot" style={{ background: category.color }} />
+      <div className="plan-brief">
+        <span className="plan-brief-label">定投</span>
+        <span>
+          {activePlans.length > 0
+            ? `启用 ${activePlans.length} 个计划${nextPlanDate ? ` · 下一次 ${nextPlanDate}` : ""}${pendingTotal > 0 ? ` · 待执行 ${pendingTotal} 期` : ""}`
+            : "还没有启用的定投计划；选择基金后在右侧创建。"}
+        </span>
+      </div>
+
+      <div className="workspace">
+        <aside className="panel tree-panel" aria-label="分类与基金">
+          <div className="tree-head">
+            <div className="tree-title"><strong>分类与基金</strong><span>{data.funds.length} 只基金</span></div>
+            <div className="tree-search">
+              <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.2" /><path d="M10.2 10.2L14 14" /></svg>
+              <input
+                type="search"
+                aria-label="搜索基金"
+                placeholder="搜索基金名称或代码"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+              />
+              {search && <button type="button" className="icon-button search-clear" aria-label="清空搜索" onClick={() => setSearch("")}>×</button>}
+            </div>
+          </div>
+
+          <div className="tree-list">
+            {visibleCategories.length === 0 ? (
+              <div className="tree-empty">
+                <span>没有找到匹配的基金</span>
+                <button type="button" className="link-button" onClick={() => setSearch("")}>清空搜索</button>
+              </div>
+            ) : visibleCategories.map((category) => {
+              const open = query ? true : expanded.has(category.key);
+              return (
+                <div className={`tree-category ${open ? "is-open" : ""}`} key={category.key}>
+                  <div className="tree-category-head">
+                    <button type="button" className="tree-toggle" aria-expanded={open} onClick={() => toggleCategory(category.key)}>
+                      <Chevron open={open} />
+                      <span className="tree-dot" style={{ background: category.color }} />
+                      <strong>{category.label}</strong>
+                    </button>
+                    <button type="button" className="tree-add" aria-label={`往${category.label}添加基金`} title={`往${category.label}添加基金`} onClick={() => setDrawer({ mode: "addFund", initialCategory: category.key })}>
+                      <PlusIcon />
+                    </button>
+                  </div>
+                  <div className="tree-category-meta">
+                    <span>{category.target === null ? "无目标" : `目标 ${category.target}%`} · 占比 {formatWeight(category.weight)}</span>
+                    <strong>{formatMoney(category.marketValue)}</strong>
+                  </div>
+                  {open && (
+                    <div className="tree-funds">
+                      {category.funds.length === 0 ? (
+                        <div className="tree-empty compact">
+                          <span>该分类暂无基金</span>
+                          <button type="button" className="link-button" onClick={() => setDrawer({ mode: "addFund", initialCategory: category.key })}>添加基金</button>
+                        </div>
+                      ) : category.funds.map((fund) => (
+                        <button
+                          key={fund.code}
+                          type="button"
+                          className={`tree-fund ${selectedCode === fund.code ? "is-active" : ""}`}
+                          aria-current={selectedCode === fund.code}
+                          onClick={() => selectFund(fund.code)}
+                        >
+                          <span className="tree-fund-main">
+                            <strong>{fund.name}</strong>
+                            <small>{fund.code} · {planCountByCode.get(fund.code) ? `定投 ${planCountByCode.get(fund.code)} 个` : "未设定投"}</small>
+                          </span>
+                          <span className="tree-fund-value">
+                            <strong>{formatMoney(fund.marketValue)}</strong>
+                            <small className={toneClass(fund.totalPnl)}>{formatSignedMoney(fund.totalPnl)}</small>
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </aside>
+
+        <section className="panel detail-panel" id="fund-detail">
+          {!selectedPosition ? (
+            <div className="detail-empty">
+              <div className="empty-icon">账</div>
+              <h2>{data.funds.length === 0 ? "还没有基金账户" : "从左侧选择一只基金"}</h2>
+              <p>{data.funds.length === 0 ? "添加一只基金后设置定投，或先补录已有持仓，账本会按现有分类展示。" : "选中基金后，这里会显示它的收益、定投计划和交易记录。"}</p>
+              <button type="button" className="btn primary" onClick={() => setDrawer({ mode: "addFund" })}><PlusIcon /> 添加基金</button>
+            </div>
+          ) : (
+            <>
+              <div className="detail-head">
+                <div className="detail-identity">
+                  <span className="detail-dot" style={{ background: FUND_ALLOCATION_META[selectedPosition.allocationKey].color }} />
                   <div>
-                    <strong>{category.label}</strong>
-                    <span>
-                      {category.target === null ? "无目标比例" : `目标 ${category.target}%`} · 组合占比 {formatWeight(category.weight)} · {category.fundCount} 只基金
-                    </span>
+                    <h2>{selectedPosition.name}</h2>
+                    <span>{selectedPosition.code} · {selectedPosition.assetClassLabel}{selectedPosition.company ? ` · ${selectedPosition.company}` : ""}</span>
                   </div>
                 </div>
-                <div className="fund-category-total">
-                  <strong>{formatMoney(category.marketValue)}</strong>
-                  <span className={toneClass(category.profit)}>{formatSignedMoney(category.profit)}</span>
-                </div>
+                <label className="inline-select">
+                  <span>归属分类</span>
+                  <select value={selectedPosition.allocationKey} disabled={busy} aria-label="归属分类" onChange={(event) => void changeCategory(selectedPosition.code, event.target.value as FundAllocationKey)}>
+                    {Object.entries(FUND_ALLOCATION_META).map(([key, meta]) => <option key={key} value={key}>{meta.label}</option>)}
+                  </select>
+                </label>
+              </div>
+              <div className="detail-nav">
+                <span>最新净值 <strong>{formatNumber(selectedPosition.latestNav, 4)}</strong>{selectedPosition.navDate ? ` · ${selectedPosition.navDate}` : ""}</span>
+                <span>数据截至 {data.asOf}</span>
               </div>
 
-              {category.funds.length === 0 ? (
-                <p className="fund-hint">该分类暂无基金账户。<button type="button" className="link-button" onClick={() => navigate("plans")}>去定投计划添加</button></p>
-              ) : (
-                <div className="fund-accounts">
-                  {category.funds.map((fund) => {
-                    const plans = data.plans.filter((plan) => plan.fundCode === fund.code);
-                    const transactions = data.transactions.filter((tx) => tx.fundCode === fund.code);
-                    return (
-                      <details className="fund-account" key={fund.code}>
-                        <summary>
-                          <span className="fund-account-title">
-                            <strong>{fund.name}</strong>
-                            <small>{fund.code} · {fund.assetClassLabel}{fund.company ? ` · ${fund.company}` : ""}</small>
-                          </span>
-                          <span className="fund-account-quote">
-                            {formatMoney(fund.marketValue)}
-                            <small className={toneClass(fund.totalPnl)}>{formatSignedMoney(fund.totalPnl)}（{formatPercent(fund.totalReturn)}）</small>
-                          </span>
-                          <span className="fund-account-plan-count">{plans.length > 0 ? `定投 ${plans.length} 个` : "未设定投"} · 净值 {formatNumber(fund.latestNav, 4)}</span>
-                        </summary>
-                        <div className="fund-account-body">
-                          <div className="fund-account-grid">
-                            <div><span>持有份额</span><strong>{formatNumber(fund.shares, 2)}</strong></div>
-                            <div><span>持仓成本</span><strong>{formatMoney(fund.costBasis)}</strong><small>平均成本 {formatNumber(fund.avgCost, 4)}</small></div>
-                            <div><span>最新净值</span><strong>{formatNumber(fund.latestNav, 4)}</strong><small>{fund.navDate ?? "—"}</small></div>
-                            <div><span>持仓收益</span><strong className={toneClass(fund.holdingPnl)}>{formatSignedMoney(fund.holdingPnl)}</strong><small>{formatPercent(fund.holdingReturn)}</small></div>
-                            <div><span>已实现收益</span><strong className={toneClass(fund.realizedPnl)}>{formatSignedMoney(fund.realizedPnl)}</strong></div>
-                            <div><span>累计收益</span><strong className={toneClass(fund.totalPnl)}>{formatSignedMoney(fund.totalPnl)}</strong><small>{formatPercent(fund.totalReturn)}</small></div>
-                            <div><span>所属分类</span>
-                              <select value={fund.allocationKey} onChange={(event) => void changeCategory(fund.code, event.target.value as FundAllocationKey)}>
-                                {Object.entries(FUND_ALLOCATION_META).map(([key, meta]) => <option key={key} value={key}>{meta.label}</option>)}
-                              </select>
+              <div className="stat-grid">
+                <div className="stat-card"><span>当前市值</span><strong>{formatMoney(selectedPosition.marketValue)}</strong><small>持有份额 {formatNumber(selectedPosition.shares, 2)}</small></div>
+                <div className="stat-card"><span>持仓成本</span><strong>{formatMoney(selectedPosition.costBasis)}</strong><small>平均成本 {formatNumber(selectedPosition.avgCost, 4)}</small></div>
+                <div className="stat-card"><span>持仓收益</span><strong className={toneClass(selectedPosition.holdingPnl)}>{formatSignedMoney(selectedPosition.holdingPnl)}</strong><small className={toneClass(selectedPosition.holdingReturn)}>{formatPercent(selectedPosition.holdingReturn)}</small></div>
+                <div className="stat-card"><span>已实现收益</span><strong className={toneClass(selectedPosition.realizedPnl)}>{formatSignedMoney(selectedPosition.realizedPnl)}</strong><small>卖出部分累计</small></div>
+                <div className="stat-card"><span>累计收益</span><strong className={toneClass(selectedPosition.totalPnl)}>{formatSignedMoney(selectedPosition.totalPnl)}</strong><small className={toneClass(selectedPosition.totalReturn)}>{formatPercent(selectedPosition.totalReturn)}</small></div>
+              </div>
+
+              <div className="detail-tabs" role="tablist" aria-label="基金账本">
+                <button type="button" role="tab" aria-selected={detailTab === "plans"} className={detailTab === "plans" ? "active" : ""} onClick={() => setDetailTab("plans")}>
+                  定投计划 <span className="tab-count">{selectedPlans.length}</span>
+                </button>
+                <button type="button" role="tab" aria-selected={detailTab === "transactions"} className={detailTab === "transactions" ? "active" : ""} onClick={() => setDetailTab("transactions")}>
+                  交易流水 <span className="tab-count">{selectedTransactions.length}</span>
+                </button>
+              </div>
+
+              {detailTab === "plans" ? (
+                <div className="detail-tab-panel" role="tabpanel">
+                  <div className="tab-toolbar">
+                    <span>到期按公布净值自动生成买入记录，重复执行不会重复入账。</span>
+                    <button type="button" className="btn primary" disabled={!selectedFund || busy} onClick={() => { if (selectedFund) setDrawer({ mode: "plan", fundCode: selectedFund.code }); }}>
+                      <PlusIcon /> 新建定投计划
+                    </button>
+                  </div>
+                  {selectedPlans.length === 0 ? (
+                    <div className="inline-empty"><strong>这只基金还没有定投计划</strong><span>设置每期金额和频率后，系统会按公布净值自动记账。</span></div>
+                  ) : (
+                    <div className="plan-items">
+                      {selectedPlans.map((plan) => (
+                        <div className={`plan-item ${plan.enabled ? "" : "is-off"}`} key={plan.id}>
+                          <div className="plan-item-main">
+                            <div className="plan-item-amount"><strong>{formatMoney(plan.amount)}</strong><span>{describePlanFrequency(plan)}</span></div>
+                            <div className="plan-item-date"><span>下一次</span><strong>{plan.enabled ? plan.nextExecutionDate ?? "已结束" : "已停用"}</strong></div>
+                            <div className="plan-item-date"><span>最近执行</span><strong>{plan.lastExecutedDate ?? "—"}</strong></div>
+                          </div>
+                          <div className="plan-item-side">
+                            <div className="plan-item-tags">
+                              {plan.enabled ? <span className="tag tag-on">启用</span> : <span className="tag">已停用</span>}
+                              {plan.pendingCount > 0 && <span className="tag tag-warn">待执行 {plan.pendingCount} 期</span>}
+                              {!plan.autoExecute && <span className="tag">仅记录</span>}
+                            </div>
+                            <div className="plan-item-actions">
+                              <button type="button" className="btn small" disabled={busy} onClick={() => void togglePlan(plan)}>{plan.enabled ? "停用" : "启用"}</button>
+                              <button type="button" className="btn small" disabled={busy} onClick={() => setDrawer({ mode: "editPlan", planId: plan.id, fundCode: plan.fundCode })}>编辑</button>
+                              <button type="button" className="btn small danger" disabled={busy} onClick={() => setPendingDelete({
+                                kind: "plan",
+                                id: plan.id,
+                                title: "删除定投计划",
+                                description: `删除「${plan.fundName}」的定投计划？已生成的历史交易会保留，之后不会再自动执行。`,
+                              })}>删除</button>
                             </div>
                           </div>
-
-                          <div className="fund-account-section">
-                            <div className="fund-account-section-head">
-                              <strong>定投计划</strong>
-                              <button type="button" className="link-button" onClick={() => navigate("plans")}>管理计划</button>
-                            </div>
-                            {plans.length === 0 ? <p className="fund-hint">尚未设置定投计划。</p> : (
-                              <div className="fund-plan-list">
-                                {plans.map((plan) => (
-                                  <div className={`fund-plan ${plan.enabled ? "" : "fund-plan-off"}`} key={plan.id}>
-                                    <div className="fund-plan-main">
-                                      <div><strong>{formatMoney(plan.amount)}</strong><small>{describePlanFrequency(plan)}{plan.platform ? ` · ${plan.platform}` : ""}</small></div>
-                                      <div className="fund-plan-amount"><strong>{plan.nextExecutionDate ?? "已结束"}</strong><span>下一计划 · 最近 {plan.lastExecutedDate ?? "—"}</span></div>
-                                    </div>
-                                    <div className="fund-plan-meta">
-                                      {plan.pendingCount > 0 && <span className="fund-warn">待执行 {plan.pendingCount} 期</span>}
-                                      {!plan.enabled && <span>已停用</span>}
-                                      {!plan.autoExecute && <span>仅记录不自动买入</span>}
-                                      {plan.note && <span>{plan.note}</span>}
-                                    </div>
-                                  </div>
-                                ))}
-                              </div>
-                            )}
-                          </div>
-
-                          <div className="fund-account-section">
-                            <div className="fund-account-section-head"><strong>交易流水</strong><span>{transactions.length} 笔</span></div>
-                            {transactions.length === 0 ? <p className="fund-hint">暂无交易记录。</p> : (
-                              <div className="table-wrap fund-account-tx">
-                                <table className="data-table">
-                                  <thead><tr><th>日期</th><th>方向</th><th>金额</th><th>份额</th><th>净值</th><th>来源</th><th /></tr></thead>
-                                  <tbody>
-                                    {transactions.slice(0, 30).map((tx) => (
-                                      <tr key={tx.id}>
-                                        <td>{tx.date}</td>
-                                        <td className={tx.kind === "buy" ? "is-positive" : "is-negative"}>{tx.kind === "buy" ? "买入" : "卖出"}</td>
-                                        <td>{formatMoney(tx.amount)}</td>
-                                        <td>{formatNumber(tx.shares, 4)}</td>
-                                        <td>{formatNumber(tx.nav, 4)}</td>
-                                        <td>{tx.source === "plan" ? `定投${tx.scheduledDate ? ` ${tx.scheduledDate}` : ""}` : "手动"}</td>
-                                        <td>{tx.source === "manual" && <button type="button" className="link-button danger" onClick={() => void removeTransaction(tx.id)}>删除</button>}</td>
-                                      </tr>
-                                    ))}
-                                  </tbody>
-                                </table>
-                              </div>
-                            )}
-                          </div>
+                          {(plan.platform || plan.note) && (
+                            <div className="plan-item-note">{[plan.platform, plan.note].filter(Boolean).join(" · ")}</div>
+                          )}
                         </div>
-                      </details>
-                    );
-                  })}
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="detail-tab-panel" role="tabpanel">
+                  <div className="tab-toolbar">
+                    <span>手动补录的交易可以删除；定投计划自动生成的记录需要停用或删除计划后才会停止新增。</span>
+                    <button type="button" className="btn primary" disabled={!selectedFund || busy} onClick={() => { if (selectedFund) setDrawer({ mode: "manual", fundCode: selectedFund.code }); }}>
+                      <PlusIcon /> 补录交易
+                    </button>
+                  </div>
+                  {selectedTransactions.length === 0 ? (
+                    <div className="inline-empty"><strong>还没有交易记录</strong><span>首次建仓、补录买入或卖出都可以从这里记录。</span></div>
+                  ) : (
+                    <div className="table-wrap fund-account-tx">
+                      <table className="data-table">
+                        <thead><tr><th>日期</th><th>方向</th><th className="num">金额</th><th className="num">份额</th><th className="num">净值</th><th>来源</th><th /></tr></thead>
+                        <tbody>
+                          {selectedTransactions.map((tx) => (
+                            <tr key={tx.id}>
+                              <td>{tx.date}</td>
+                              <td className={tx.kind === "buy" ? "is-positive" : "is-negative"}>{tx.kind === "buy" ? "买入" : "卖出"}</td>
+                              <td className="num">{formatMoney(tx.amount)}</td>
+                              <td className="num">{formatNumber(tx.shares, 4)}</td>
+                              <td className="num">{formatNumber(tx.nav, 4)}</td>
+                              <td>{tx.source === "plan" ? `定投${tx.scheduledDate ? ` ${tx.scheduledDate}` : ""}` : "手动"}{tx.platform ? ` · ${tx.platform}` : ""}</td>
+                              <td>
+                                {tx.source === "manual" && (
+                                  <button type="button" className="link-button danger" disabled={busy} onClick={() => setPendingDelete({
+                                    kind: "transaction",
+                                    id: tx.id,
+                                    title: "删除交易记录",
+                                    description: `删除 ${tx.date} 的手动${tx.kind === "buy" ? "买入" : "卖出"}记录？删除后会重新计算这只基金的份额和收益。`,
+                                  })}>删除</button>
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
                 </div>
               )}
-            </section>
-          ))}
-        </div>
+            </>
+          )}
+        </section>
+      </div>
+
+      {drawer && (
+        <FundFlowDrawer
+          open
+          mode={drawer.mode}
+          fund={drawer.mode === "editPlan"
+            ? data.funds.find((fund) => fund.code === (data.plans.find((plan) => plan.id === drawer.planId)?.fundCode ?? drawer.fundCode)) ?? null
+            : drawer.mode === "addFund" ? null : data.funds.find((fund) => fund.code === drawer.fundCode) ?? null}
+          plan={drawer.mode === "editPlan" ? data.plans.find((plan) => plan.id === drawer.planId) ?? null : null}
+          initialCategory={drawer.mode === "addFund" ? drawer.initialCategory : undefined}
+          onClose={() => setDrawer(null)}
+          onSaved={handleDrawerSaved}
+        />
       )}
+
+      <ConfirmDialog
+        open={pendingDelete !== null}
+        title={pendingDelete?.title ?? ""}
+        description={pendingDelete?.description ?? ""}
+        confirmLabel="删除"
+        busy={busy}
+        onCancel={() => { if (!busy) setPendingDelete(null); }}
+        onConfirm={() => void confirmDelete()}
+      />
     </div>
   );
 }

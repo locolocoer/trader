@@ -29,6 +29,13 @@ const RANGES: { key: string; label: string; days: number }[] = [
 
 const COLORS = { price: "#5eead4", ma20: "#fbbf24", ma50: "#60a5fa" };
 
+const QUOTE_ASSETS: Partial<Record<string, MarketHistoryAsset>> = {
+  csi300: "csi300",
+  nasdaq: "nasdaq",
+  sp500: "sp500",
+  dividend: "dividend",
+};
+
 function chartLabel(date: string, long: boolean): string {
   if (date.includes(" ")) return date.slice(-5);
   if (date.includes("T")) return date.slice(11, 16);
@@ -73,6 +80,12 @@ export function MarketPage(): JSX.Element {
   useEffect(() => {
     if (mode === "intraday" && !canIntraday) setMode("daily");
   }, [canIntraday, mode]);
+
+  useEffect(() => {
+    setHistory(null);
+    setIntraday(null);
+    setError("");
+  }, [asset, mode]);
 
   useEffect(() => {
     let active = true;
@@ -167,18 +180,35 @@ export function MarketPage(): JSX.Element {
         <div className="quote-grid">
           {quoteList
             .filter(([, quote]) => Number.isFinite(quote.price))
-            .map(([key, quote]) => (
-              <div className="quote-card" key={key}>
-                <span>{quote.label}</span>
-                <strong>{quote.price.toFixed(2)}</strong>
-                <small className={quote.changePercent > 0 ? "is-positive" : quote.changePercent < 0 ? "is-negative" : ""}>{formatPercentPoints(quote.changePercent)}</small>
-                <em className="quote-source">{quote.stale ? "缓存" : "实时"} · {quote.source}</em>
-              </div>
-            ))}
+            .map(([key, quote]) => {
+              const chartAsset = QUOTE_ASSETS[key];
+              const content = (
+                <>
+                  <span>{quote.label}</span>
+                  <strong>{quote.price.toFixed(2)}</strong>
+                  <small className={quote.changePercent > 0 ? "is-positive" : quote.changePercent < 0 ? "is-negative" : ""}>{formatPercentPoints(quote.changePercent)}</small>
+                  <em className="quote-source">{quote.stale ? "缓存" : "实时"} · {quote.source}{chartAsset ? "" : " · 仅行情"}</em>
+                </>
+              );
+              return chartAsset ? (
+                <button
+                  type="button"
+                  key={key}
+                  className={`quote-card is-clickable ${asset === chartAsset ? "is-active" : ""}`}
+                  aria-pressed={asset === chartAsset}
+                  title={`查看${quote.label}走势`}
+                  onClick={() => setAsset(chartAsset)}
+                >
+                  {content}
+                </button>
+              ) : (
+                <div className="quote-card is-static" key={key}>{content}</div>
+              );
+            })}
         </div>
       )}
 
-      <section className="panel market-panel">
+      <section className="panel market-panel" aria-busy={loading}>
         <div className="market-toolbar">
           <div className="asset-tabs" role="tablist" aria-label="行情标的">
             {ASSETS.map((item) => (
