@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, Menu, session, shell } from 'electron'
+import { app, BrowserWindow, ipcMain, Menu, net, session, shell } from 'electron'
 import path from 'node:path'
 import fs from 'node:fs'
 
@@ -7,6 +7,13 @@ const COOKIE_NAME = 'kimi_sid'
 
 interface AppState {
   cookie?: string
+}
+
+interface SimpleResponse {
+  status: number
+  headers: Record<string, string | string[]>
+  text: string
+  setCookies: string[]
 }
 
 let mainWindow: BrowserWindow | null = null
@@ -84,10 +91,67 @@ function saveWindowState(): void {
   }
 }
 
-/** 用 Chromium 网络栈请求线上接口：自动走系统代理、系统证书库，避免 Node fetch 的 TLS/代理差异 */
-async function chromiumFetch(url: string, init: RequestInit): Promise<Response> {
-  const ses = session.defaultSession
-  return ses.fetch(url, { ...init, credentials: 'include' })
+/**
+ * 直接走 Chromium 的 net.request：使用系统代理与系统证书，且不受 fetch/CORS 限制。
+ */
+function chromiumRequest(
+  url: string,
+  init: { method?: string; headers?: Record<string, string>; body?: string } = {},
+): Promise<SimpleResponse> {
+  return new Promise((resolve, reject) => {
+    let settled = false
+    const fail = (error: Error): void => {
+      if (!settled) {
+        settled = true
+        reject(error)
+      }
+    }
+    let request: Electron.ClientRequest
+    try {
+      request = net.request({
+        method: init.method ?? 'GET',
+        url,
+        session: session.defaultSession,
+        credentials: 'include',
+        headers: init.headers ?? {}
+      })
+    } catch (error) {
+      fail(error instanceof Error ? error : new Error(String(error)))
+      return
+    }
+    let timer: NodeJS.Timeout | null = null
+    const clearTimer = (): void => { if (timer) { clearTimeout(timer); timer = null } }
+    timer = setTimeout(() => {
+      try { request.abort() } catch { /* 忽略 */ }
+      fail(new Error('请求超时（90 秒）'))
+    }, 90_000)
+    request.on('error', (error) => { clearTimer(); fail(new Error(error.message || String(error))) })
+    request.on('abort', () => { clearTimer(); fail(new Error('请求被中止')) })
+    request.on('response', (response) => {
+      const chunks: Buffer[] = []
+      response.on('data', (chunk) => {
+        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk))
+      })
+      response.on('end', () => {
+        clearTimer()
+        if (settled) return
+        settled = true
+        const headers = response.headers as Record<string, string | string[]>
+        const setCookies = Object.entries(headers)
+          .filter(([key]) => key.toLowerCase() === 'set-cookie')
+          .flatMap(([, value]) => (Array.isArray(value) ? value : [value]))
+        resolve({
+          status: response.statusCode,
+          headers,
+          text: Buffer.concat(chunks).toString('utf8'),
+          setCookies
+        })
+      })
+      response.on('error', (error) => { clearTimer(); fail(error instanceof Error ? error : new Error(String(error))) })
+    })
+    if (init.body !== undefined) request.write(init.body)
+    request.end()
+  })
 }
 
 async function siteRequest(
@@ -97,7 +161,6 @@ async function siteRequest(
   const { method = 'GET', input } = options
   let url = `${SITE}${apiPath}`
   const headers: Record<string, string> = { Accept: 'application/json' }
-  if (cookie) headers.Cookie = cookie
 
   let body: string | undefined
   if (method === 'GET') {
@@ -109,28 +172,22 @@ async function siteRequest(
     body = JSON.stringify({ json: input ?? null })
   }
 
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), 90_000)
-  let response: Response
+  let response: SimpleResponse
   try {
-    response = await chromiumFetch(url, { method, headers, body, signal: controller.signal })
+    response = await chromiumRequest(url, { method, headers, body })
   } catch (error) {
-    const cause = (error as { cause?: { code?: string; message?: string } })?.cause
-    const detail = cause?.code || cause?.message || (error instanceof Error ? error.message : String(error))
-    throw new Error(`网络请求失败：${detail}（代理/证书或网络不可达）`)
-  } finally {
-    clearTimeout(timer)
+    const detail = error instanceof Error ? error.message : String(error)
+    throw new Error(`网络请求失败：${detail}`)
   }
 
-  const text = await response.text()
   let json: unknown
   try {
-    json = text ? JSON.parse(text) : null
+    json = response.text ? JSON.parse(response.text) : null
   } catch {
     throw new Error(`接口返回非 JSON（HTTP ${response.status}）`)
   }
 
-  if (!response.ok) {
+  if (response.status < 200 || response.status >= 300) {
     const message =
       (json as { error?: { json?: { message?: string } } })?.error?.json?.message ??
       `请求失败（HTTP ${response.status}）`
@@ -221,42 +278,44 @@ function registerIpc(): void {
   })
 
   ipcMain.handle('backend:login', async (_event, password: string) => {
-    let response: Response
+    let response: SimpleResponse
     try {
-      response = await chromiumFetch(`${SITE}/api/local/login`, {
+      response = await chromiumRequest(`${SITE}/api/local/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({ password })
       })
     } catch (error) {
-      const cause = (error as { cause?: { code?: string; message?: string } })?.cause
-      const detail = cause?.code || cause?.message || (error instanceof Error ? error.message : String(error))
-      throw new Error(`网络请求失败：${detail}（代理/证书或网络不可达）`)
+      const detail = error instanceof Error ? error.message : String(error)
+      throw new Error(`网络请求失败：${detail}`)
     }
-    const text = await response.text()
     let json: { ok?: boolean; error?: string } = {}
     try {
-      json = JSON.parse(text) as { ok?: boolean; error?: string }
+      json = JSON.parse(response.text) as { ok?: boolean; error?: string }
     } catch {
       // ignore
     }
-    if (!response.ok || !json.ok) {
+    if (response.status < 200 || response.status >= 300 || !json.ok) {
       throw new Error(json.error || `登录失败（HTTP ${response.status}）`)
     }
-    const headersWithCookies = response.headers as Headers & { getSetCookie?: () => string[] }
-    const setCookies = headersWithCookies.getSetCookie
-      ? headersWithCookies.getSetCookie()
-      : [response.headers.get('set-cookie') ?? '']
-    const raw = setCookies.find((value) => value.startsWith(`${COOKIE_NAME}=`)) ?? ''
-    const match = /kimi_sid=([^;]+)/.exec(raw)
-    if (!match) throw new Error('登录响应未返回会话 cookie')
-    cookie = `${COOKIE_NAME}=${match[1]}`
+    const raw = response.setCookies.find((value) => value.startsWith(`${COOKIE_NAME}=`)) ?? ''
+    let token = /kimi_sid=([^;]+)/.exec(raw)?.[1] ?? ''
+    if (!token) {
+      try {
+        const stored = await session.defaultSession.cookies.get({ url: `${SITE}/`, name: COOKIE_NAME })
+        token = stored[0]?.value ?? ''
+      } catch {
+        // 忽略
+      }
+    }
+    if (!token) throw new Error('登录响应未返回会话 cookie')
+    cookie = `${COOKIE_NAME}=${token}`
     persist()
     try {
       await session.defaultSession.cookies.set({
         url: `${SITE}/`,
         name: COOKIE_NAME,
-        value: match[1],
+        value: token,
         path: '/',
         secure: true,
         httpOnly: true,
