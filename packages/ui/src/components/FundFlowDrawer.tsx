@@ -3,11 +3,13 @@ import {
   FUND_ALLOCATION_META, FUND_ASSET_CLASS_LABELS,
   type FundAllocationKey, type FundInfo, type FundPlanInput, type FundPlanView,
 } from "@trader/shared/contracts/fund";
-import { formatNumber, todayShanghai } from "../format";
+import { formatMoney, formatNumber, todayShanghai } from "../format";
 import { useTraderApi } from "../context";
 import { Drawer } from "./Drawer";
 
-export type FundDrawerMode = "addFund" | "plan" | "editPlan" | "manual";
+export type FundDrawerMode = "addFund" | "plan" | "editPlan" | "manual" | "opening";
+
+type DrawerAction = "plan" | "opening" | "manual";
 
 type PlanFields = {
   amount: string;
@@ -31,6 +33,13 @@ type ManualFields = {
   note: string;
 };
 
+type OpeningFields = {
+  marketValue: string;
+  costBasis: string;
+  platform: string;
+  note: string;
+};
+
 function emptyPlan(): PlanFields {
   return {
     amount: "1000",
@@ -48,6 +57,10 @@ function emptyPlan(): PlanFields {
 
 function emptyManual(date = todayShanghai()): ManualFields {
   return { date, kind: "buy", amount: "", fee: "0", platform: "", note: "" };
+}
+
+function emptyOpening(): OpeningFields {
+  return { marketValue: "", costBasis: "", platform: "", note: "" };
 }
 
 function FundSummary({ fund }: { fund: FundInfo }): JSX.Element {
@@ -71,10 +84,10 @@ export function FundFlowDrawer({ open, mode, fund, plan, initialCategory, onClos
   plan?: FundPlanView | null;
   initialCategory?: FundAllocationKey;
   onClose: () => void;
-  onSaved: (code: string, message: string, category: FundAllocationKey, action: "plan" | "manual") => void;
+  onSaved: (code: string, message: string, category: FundAllocationKey, action: DrawerAction) => void;
 }): JSX.Element {
   const api = useTraderApi();
-  const [action, setAction] = useState<"plan" | "manual">("plan");
+  const [action, setAction] = useState<"plan" | "opening">("plan");
   const [fundCode, setFundCode] = useState("");
   const [resolved, setResolved] = useState<FundInfo | null>(null);
   const [resolving, setResolving] = useState(false);
@@ -84,12 +97,13 @@ export function FundFlowDrawer({ open, mode, fund, plan, initialCategory, onClos
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [planForm, setPlanForm] = useState<PlanFields>(emptyPlan);
   const [manualForm, setManualForm] = useState<ManualFields>(emptyManual);
+  const [openingForm, setOpeningForm] = useState<OpeningFields>(emptyOpening);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
 
   useEffect(() => {
     if (!open) return;
-    setAction(mode === "manual" ? "manual" : "plan");
+    setAction("plan");
     setFundCode(fund?.code ?? "");
     setResolved(fund ?? null);
     setAllocationKey(fund?.allocationKey ?? initialCategory ?? "");
@@ -116,22 +130,32 @@ export function FundFlowDrawer({ open, mode, fund, plan, initialCategory, onClos
       setPlanForm(emptyPlan());
     }
     setManualForm(emptyManual(mode === "manual" ? fund?.navDate ?? todayShanghai() : todayShanghai()));
+    setOpeningForm(emptyOpening());
   }, [open, mode, fund, plan, initialCategory]);
 
-  const actionToUse: "plan" | "manual" = mode === "addFund" ? action : mode === "manual" ? "manual" : "plan";
-  const title = mode === "addFund" ? "添加基金" : mode === "editPlan" ? "编辑定投计划" : mode === "manual" ? "补录交易" : mode === "plan" ? "新建定投计划" : "添加基金";
+  const actionToUse: DrawerAction = mode === "addFund" ? action : mode === "manual" ? "manual" : mode === "opening" ? "opening" : "plan";
+  const title = mode === "addFund" ? "添加基金" : mode === "editPlan" ? "编辑定投计划" : mode === "manual" ? "补录交易" : mode === "opening" ? "补记期初持仓" : mode === "plan" ? "新建定投计划" : "添加基金";
   const subtitle = mode === "addFund"
-    ? "选择基金后设置定投计划，或先补录已有持仓。"
+    ? action === "opening"
+      ? "按当前持有金额和总成本补记期初持仓；份额按最新净值折算。"
+      : "选择基金后设置定投计划；识别基金后自动归入现有分类。"
     : mode === "editPlan"
       ? "修改后只影响之后的执行，历史记录和已生成的交易保持不变。"
       : actionToUse === "plan"
         ? "按固定金额和频率到期自动记账；实际扣款仍在基金平台完成。"
-        : "记录已经发生的买入或卖出，按当日或下一交易日公布净值记账。";
+        : mode === "opening"
+          ? "按当前持有金额和总成本补记期初持仓；份额按最新净值折算。"
+          : "记录已经发生的买入或卖出，按当日或下一交易日公布净值记账。";
 
-  useEffect(() => {
-    if (mode !== "addFund" || action !== "manual" || !resolved?.navDate) return;
-    setManualForm((prev) => (prev.date === todayShanghai() ? { ...prev, date: resolved.navDate as string } : prev));
-  }, [action, mode, resolved]);
+  const openingMarketRaw = openingForm.marketValue.trim();
+  const openingCostRaw = openingForm.costBasis.trim();
+  const openingMarketValue = Number(openingMarketRaw);
+  const openingCostBasis = Number(openingCostRaw);
+  const openingNav = resolved?.latestNav ?? null;
+  const openingShares = openingNav && openingMarketValue > 0 ? openingMarketValue / openingNav : null;
+  const openingPnl = openingMarketRaw && openingCostRaw && Number.isFinite(openingMarketValue) && Number.isFinite(openingCostBasis)
+    ? openingMarketValue - openingCostBasis
+    : null;
 
   const clearFieldError = (key: string): void => {
     setFieldErrors((prev) => {
@@ -180,6 +204,9 @@ export function FundFlowDrawer({ open, mode, fund, plan, initialCategory, onClos
       if (!Number.isFinite(amount) || amount <= 0) errors.amount = "请输入大于 0 的每期金额";
       if (!planForm.startDate) errors.startDate = "请选择开始日期";
       if (planForm.endDate && planForm.startDate && planForm.endDate < planForm.startDate) errors.endDate = "结束日期不能早于开始日期";
+    } else if (actionToUse === "opening") {
+      if (!openingMarketRaw || !Number.isFinite(openingMarketValue) || openingMarketValue <= 0) errors.marketValue = "请输入大于 0 的当前持有金额";
+      if (!openingCostRaw || !Number.isFinite(openingCostBasis) || openingCostBasis < 0) errors.costBasis = "请填写大于等于 0 的持仓总成本";
     } else {
       const amount = Number(manualForm.amount);
       if (!Number.isFinite(amount) || amount <= 0) errors.amount = manualForm.kind === "buy" ? "请输入大于 0 的买入金额" : "请输入大于 0 的卖出份额";
@@ -227,6 +254,15 @@ export function FundFlowDrawer({ open, mode, fund, plan, initialCategory, onClos
           await api.createPlan(input);
           message = "定投计划已创建";
         }
+      } else if (actionToUse === "opening") {
+        await api.createOpeningPosition({
+          fundCode: info.code,
+          marketValue: openingMarketValue,
+          costBasis: openingCostBasis,
+          platform: openingForm.platform.trim() || null,
+          note: openingForm.note.trim() || null,
+        });
+        message = "期初持仓已补记";
       } else {
         await api.addTransaction({
           fundCode: info.code,
@@ -255,9 +291,9 @@ export function FundFlowDrawer({ open, mode, fund, plan, initialCategory, onClos
             <div className="action-switch">
               <div className="segmented form-seg" role="group" aria-label="要做的操作">
                 <button type="button" className={action === "plan" ? "active" : ""} aria-pressed={action === "plan"} onClick={() => setAction("plan")}>设置定投计划</button>
-                <button type="button" className={action === "manual" ? "active" : ""} aria-pressed={action === "manual"} onClick={() => setAction("manual")}>补录已有持仓</button>
+                <button type="button" className={action === "opening" ? "active" : ""} aria-pressed={action === "opening"} onClick={() => setAction("opening")}>补录已有持仓</button>
               </div>
-              <p className="field-hint">{action === "plan" ? "到期按公布净值自动记账。" : "适合首次建仓、补录漏记或记录卖出。"}</p>
+              <p className="field-hint">{action === "plan" ? "到期按公布净值自动记账。" : "按当前持有金额和总成本补记期初持仓。"}</p>
             </div>
           )}
 
@@ -402,6 +438,56 @@ export function FundFlowDrawer({ open, mode, fund, plan, initialCategory, onClos
                 <label className="check"><input type="checkbox" checked={planForm.enabled} onChange={(event) => setPlanForm((prev) => ({ ...prev, enabled: event.target.checked }))} />启用计划</label>
               </div>
             </section>
+          ) : actionToUse === "opening" ? (
+            <section className="drawer-section">
+              <div className="section-heading"><h3>期初持仓</h3><span>按金额和成本补记，不按历史买入日期</span></div>
+              <div className="form-grid">
+                <div className="field">
+                  <label htmlFor="drawer-opening-market">当前持有金额（市值）</label>
+                  <input
+                    id="drawer-opening-market"
+                    autoFocus={mode === "opening"}
+                    value={openingForm.marketValue}
+                    inputMode="decimal"
+                    aria-invalid={Boolean(fieldErrors.marketValue)}
+                    onChange={(event) => { setOpeningForm((prev) => ({ ...prev, marketValue: event.target.value })); clearFieldError("marketValue"); }}
+                  />
+                  {fieldErrors.marketValue ? <div className="field-error" role="alert">{fieldErrors.marketValue}</div> : <small>按当前最新净值计算出来的市值。</small>}
+                </div>
+                <div className="field">
+                  <label htmlFor="drawer-opening-cost">持仓总成本</label>
+                  <input
+                    id="drawer-opening-cost"
+                    value={openingForm.costBasis}
+                    inputMode="decimal"
+                    aria-invalid={Boolean(fieldErrors.costBasis)}
+                    onChange={(event) => { setOpeningForm((prev) => ({ ...prev, costBasis: event.target.value })); clearFieldError("costBasis"); }}
+                  />
+                  {fieldErrors.costBasis ? <div className="field-error" role="alert">{fieldErrors.costBasis}</div> : <small>填实际投入的总金额，不是每份单价。</small>}
+                </div>
+              </div>
+              {resolved && (
+                <div className="opening-preview">
+                  <div><span>最新净值</span><strong>{resolved.latestNav ? formatNumber(resolved.latestNav, 4) : "—"}</strong><small>{resolved.navDate ?? "—"}</small></div>
+                  <div><span>折算份额</span><strong>{openingShares ? formatNumber(openingShares, 2) : "—"}</strong><small>市值 ÷ 最新净值</small></div>
+                  <div><span>补记后浮动盈亏</span><strong className={openingPnl === null ? "" : openingPnl > 0 ? "is-positive" : openingPnl < 0 ? "is-negative" : ""}>{openingPnl === null ? "—" : `${openingPnl > 0 ? "+" : openingPnl < 0 ? "−" : ""}${formatMoney(Math.abs(openingPnl))}`}</strong><small>当前市值 − 总成本</small></div>
+                </div>
+              )}
+              <details className="more-options">
+                <summary>更多选项：平台、备注</summary>
+                <div className="form-grid">
+                  <div className="field">
+                    <label htmlFor="drawer-opening-platform">平台（可选）</label>
+                    <input id="drawer-opening-platform" value={openingForm.platform} onChange={(event) => setOpeningForm((prev) => ({ ...prev, platform: event.target.value }))} />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="drawer-opening-note">备注（可选）</label>
+                    <input id="drawer-opening-note" value={openingForm.note} onChange={(event) => setOpeningForm((prev) => ({ ...prev, note: event.target.value }))} />
+                  </div>
+                </div>
+              </details>
+              <p className="field-hint">份额 = 当前持有金额 ÷ 最新公布净值；后续净值涨跌会带动市值变化，持仓总成本保持不变。</p>
+            </section>
           ) : (
             <section className="drawer-section">
               <div className="section-heading"><h3>交易记录</h3><span>用于建仓、补录或卖出</span></div>
@@ -465,7 +551,7 @@ export function FundFlowDrawer({ open, mode, fund, plan, initialCategory, onClos
           <div className="drawer-footer-actions">
             <button type="button" className="btn" disabled={busy || resolving} onClick={closeIfIdle}>取消</button>
             <button type="submit" className="btn primary" disabled={busy || resolving}>
-              {busy ? "保存中…" : actionToUse === "manual" ? "保存记录" : mode === "editPlan" ? "保存更改" : "创建计划"}
+              {busy ? "保存中…" : actionToUse === "opening" ? "补记持仓" : actionToUse === "manual" ? "保存记录" : mode === "editPlan" ? "保存更改" : "创建计划"}
             </button>
           </div>
         </footer>

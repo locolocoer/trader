@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   fundAllocationInputSchema,
   fundManualTransactionInputSchema,
+  fundOpeningPositionInputSchema,
   fundPlanInputSchema,
   fundResolveInputSchema,
   fundTransactionDeleteInputSchema,
@@ -9,6 +10,7 @@ import {
 import { authedQuery, createRouter } from "./middleware";
 import {
   addManualFundTransaction,
+  createFundOpeningPosition,
   createFundPlan,
   deleteFundPlan,
   deleteManualFundTransaction,
@@ -64,5 +66,10 @@ export const fundRouter = createRouter({
         await deleteManualFundTransaction(ctx.user.id, input.id);
         return { ok: true };
       }),
+  }),
+  opening: createRouter({
+    create: authedQuery
+      .input(fundOpeningPositionInputSchema)
+      .mutation(({ ctx, input }) => createFundOpeningPosition(ctx.user.id, input)),
   }),
 });

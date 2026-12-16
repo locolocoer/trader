@@ -1,5 +1,5 @@
 import type { TraderApi, SessionUser } from "@trader/shared/api";
-import type { FundAllocationKey, FundInfo, FundManualTransactionInput, FundPlanInput, FundPlanView, FundTransaction } from "@trader/shared/contracts/fund";
+import type { FundAllocationKey, FundInfo, FundManualTransactionInput, FundOpeningPositionInput, FundPlanInput, FundPlanView, FundTransaction } from "@trader/shared/contracts/fund";
 import type { IntradayPayload, MarketHistory, MarketHistoryAsset, MarketIntradayAsset, MarketQuotes } from "@trader/shared/contracts/market";
 
 const backend = window.api.backend;
@@ -36,6 +36,9 @@ export const desktopApi: TraderApi = {
   },
   async addTransaction(input: FundManualTransactionInput): Promise<FundTransaction> {
     return backend.mutate("fund.transaction.add", input) as Promise<FundTransaction>;
+  },
+  async createOpeningPosition(input: FundOpeningPositionInput): Promise<FundTransaction> {
+    return backend.mutate("fund.opening.create", input) as Promise<FundTransaction>;
   },
   async deleteTransaction(id: number): Promise<void> {
     await backend.mutate("fund.transaction.delete", { id });

@@ -106,3 +106,18 @@ describe("净值文件解析", () => {
     expect(points.every((point) => point.nav === 1)).toBe(true);
   });
 });
+
+describe("期初持仓", () => {
+  it("按当前市值和总成本记账", () => {
+    const funds = [{ code: "510300", name: "沪深300ETF", assetClass: "cn_equity_broad" as const, category: "指数型-股票" }];
+    const opening: FundTransactionLike[] = [
+      { id: 1, fundCode: "510300", date: "2026-12-15", kind: "buy", amount: 9000, shares: 5000, nav: 2, fee: 0 },
+    ];
+    const position = computeFundPositions(opening, funds, { "510300": [{ date: "2026-12-15", nav: 2 }] })[0];
+    expect(position.marketValue).toBeCloseTo(10000, 8);
+    expect(position.costBasis).toBeCloseTo(9000, 8);
+    expect(position.avgCost).toBeCloseTo(1.8, 8);
+    expect(position.holdingPnl).toBeCloseTo(1000, 8);
+    expect(position.totalReturn).toBeCloseTo(1000 / 9000, 8);
+  });
+});

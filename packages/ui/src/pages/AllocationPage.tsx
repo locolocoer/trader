@@ -17,11 +17,12 @@ type DrawerState =
   | { mode: "addFund"; initialCategory?: FundAllocationKey }
   | { mode: "plan"; fundCode: string }
   | { mode: "editPlan"; planId: number; fundCode: string }
-  | { mode: "manual"; fundCode: string };
+  | { mode: "manual"; fundCode: string }
+  | { mode: "opening"; fundCode: string };
 
 type DeleteState =
   | { kind: "plan"; id: number; title: string; description: string }
-  | { kind: "transaction"; id: number; title: string; description: string };
+  | { kind: "transaction"; id: number; title: string; description: string; successMessage?: string };
 
 type NoticeState = { tone: "success" | "error"; text: string };
 
@@ -174,7 +175,10 @@ export function AllocationPage(): JSX.Element {
       else await api.deleteTransaction(pendingDelete.id);
       setPendingDelete(null);
       await reload();
-      setNotice({ tone: "success", text: pendingDelete.kind === "plan" ? "定投计划已删除，历史交易保留" : "交易记录已删除，基金账本已重算" });
+      setNotice({
+        tone: "success",
+        text: pendingDelete.kind === "plan" ? "定投计划已删除，历史交易保留" : pendingDelete.successMessage ?? "交易记录已删除，基金账本已重算",
+      });
     } catch (cause) {
       setPendingDelete(null);
       setNotice({ tone: "error", text: cause instanceof Error ? cause.message : String(cause) });
@@ -183,7 +187,7 @@ export function AllocationPage(): JSX.Element {
     }
   };
 
-  const handleDrawerSaved = (code: string, message: string, category: FundAllocationKey, action: "plan" | "manual"): void => {
+  const handleDrawerSaved = (code: string, message: string, category: FundAllocationKey, action: "plan" | "manual" | "opening"): void => {
     pendingSelection.current = code;
     setDrawer(null);
     setSearch("");
@@ -475,10 +479,15 @@ export function AllocationPage(): JSX.Element {
               ) : (
                 <div className="detail-tab-panel" role="tabpanel">
                   <div className="tab-toolbar">
-                    <span>手动补录的交易可以删除；定投计划自动生成的记录需要停用或删除计划后才会停止新增。</span>
-                    <button type="button" className="btn primary" disabled={!selectedFund || busy} onClick={() => { if (selectedFund) setDrawer({ mode: "manual", fundCode: selectedFund.code }); }}>
-                      <PlusIcon /> 补录交易
-                    </button>
+                    <span>手动补录或期初持仓可以删除；定投计划自动生成的记录需要停用或删除计划后才会停止新增。</span>
+                    <div className="tab-toolbar-actions">
+                      <button type="button" className="btn" disabled={!selectedFund || busy} onClick={() => { if (selectedFund) setDrawer({ mode: "opening", fundCode: selectedFund.code }); }}>
+                        补记期初持仓
+                      </button>
+                      <button type="button" className="btn primary" disabled={!selectedFund || busy} onClick={() => { if (selectedFund) setDrawer({ mode: "manual", fundCode: selectedFund.code }); }}>
+                        <PlusIcon /> 补录交易
+                      </button>
+                    </div>
                   </div>
                   {selectedTransactions.length === 0 ? (
                     <div className="inline-empty"><strong>还没有交易记录</strong><span>首次建仓、补录买入或卖出都可以从这里记录。</span></div>
@@ -487,26 +496,32 @@ export function AllocationPage(): JSX.Element {
                       <table className="data-table">
                         <thead><tr><th>日期</th><th>方向</th><th className="num">金额</th><th className="num">份额</th><th className="num">净值</th><th>来源</th><th /></tr></thead>
                         <tbody>
-                          {selectedTransactions.map((tx) => (
+                          {selectedTransactions.map((tx) => {
+                            const isOpening = tx.source === "opening";
+                            return (
                             <tr key={tx.id}>
                               <td>{tx.date}</td>
-                              <td className={tx.kind === "buy" ? "is-positive" : "is-negative"}>{tx.kind === "buy" ? "买入" : "卖出"}</td>
-                              <td className="num">{formatMoney(tx.amount)}</td>
+                              <td className={isOpening ? "" : tx.kind === "buy" ? "is-positive" : "is-negative"}>{isOpening ? "期初" : tx.kind === "buy" ? "买入" : "卖出"}</td>
+                              <td className="num">{isOpening ? `成本 ${formatMoney(tx.amount)}` : formatMoney(tx.amount)}</td>
                               <td className="num">{formatNumber(tx.shares, 4)}</td>
                               <td className="num">{formatNumber(tx.nav, 4)}</td>
-                              <td>{tx.source === "plan" ? `定投${tx.scheduledDate ? ` ${tx.scheduledDate}` : ""}` : "手动"}{tx.platform ? ` · ${tx.platform}` : ""}</td>
+                              <td>{isOpening ? "期初持仓" : tx.source === "plan" ? `定投${tx.scheduledDate ? ` ${tx.scheduledDate}` : ""}` : "手动"}{tx.platform ? ` · ${tx.platform}` : ""}</td>
                               <td>
-                                {tx.source === "manual" && (
+                                {tx.source !== "plan" && (
                                   <button type="button" className="link-button danger" disabled={busy} onClick={() => setPendingDelete({
                                     kind: "transaction",
                                     id: tx.id,
-                                    title: "删除交易记录",
-                                    description: `删除 ${tx.date} 的手动${tx.kind === "buy" ? "买入" : "卖出"}记录？删除后会重新计算这只基金的份额和收益。`,
+                                    title: isOpening ? "删除期初持仓" : "删除交易记录",
+                                    description: isOpening
+                                      ? "删除这条期初持仓记录？删除后会重新计算这只基金的份额和收益。"
+                                      : `删除 ${tx.date} 的手动${tx.kind === "buy" ? "买入" : "卖出"}记录？删除后会重新计算这只基金的份额和收益。`,
+                                    successMessage: isOpening ? "期初持仓已删除，基金账本已重算" : "交易记录已删除，基金账本已重算",
                                   })}>删除</button>
                                 )}
                               </td>
                             </tr>
-                          ))}
+                            );
+                          })}
                         </tbody>
                       </table>
                     </div>

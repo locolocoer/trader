@@ -130,7 +130,7 @@ export type FundTransaction = {
   fee: number;
   platform: string | null;
   note: string | null;
-  source: "manual" | "plan";
+  source: "manual" | "plan" | "opening";
   createdAt: string;
 };
 
@@ -231,5 +231,16 @@ export const fundManualTransactionInputSchema = z.object({
 });
 
 export type FundManualTransactionInput = z.infer<typeof fundManualTransactionInputSchema>;
+
+/** 补记已有持仓：直接给出当前市值与持仓总成本，份额按最新公布净值折算。 */
+export const fundOpeningPositionInputSchema = z.object({
+  fundCode: fundCodeSchema,
+  marketValue: z.number().finite().positive().max(1_000_000_000),
+  costBasis: z.number().finite().min(0).max(1_000_000_000),
+  platform: z.string().max(60).nullable().optional(),
+  note: z.string().max(120).nullable().optional(),
+});
+
+export type FundOpeningPositionInput = z.infer<typeof fundOpeningPositionInputSchema>;
 
 export const fundTransactionDeleteInputSchema = z.object({ id: z.number().int().positive() });
