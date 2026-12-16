@@ -47,6 +47,7 @@ export default function App(): JSX.Element {
   const [error, setError] = useState('')
   const [version, setVersion] = useState('')
   const [maximized, setMaximized] = useState(false)
+  const [updateStatus, setUpdateStatus] = useState<UpdateStatus>({ state: 'idle' })
   const [password, setPassword] = useState('')
   const [loggingIn, setLoggingIn] = useState(false)
   const [loginError, setLoginError] = useState('')
@@ -80,8 +81,13 @@ export default function App(): JSX.Element {
   useEffect(() => {
     void window.api.window.isMaximized().then(setMaximized).catch(() => {})
     void window.api.app.getVersion().then(setVersion).catch(() => {})
+    void window.api.updater.status().then(setUpdateStatus).catch(() => {})
+    const offUpdate = window.api.updater.onStatus(setUpdateStatus)
     const offMax = window.api.window.onMaximizedChange(setMaximized)
-    return () => offMax()
+    return () => {
+      offMax()
+      offUpdate()
+    }
   }, [])
 
   useEffect(() => {
@@ -148,7 +154,15 @@ export default function App(): JSX.Element {
       case 'paper':
         return <PaperPage />
       case 'method':
-        return <MethodPage user={user} version={version} snapshot={snapshot} onLogout={() => void logout()} />
+        return <MethodPage
+          user={user}
+          version={version}
+          snapshot={snapshot}
+          updateStatus={updateStatus}
+          onCheckUpdate={() => { void window.api.updater.check() }}
+          onInstallUpdate={() => { void window.api.updater.install() }}
+          onLogout={() => void logout()}
+        />
       case 'today':
       default:
         return <TodayPage snapshot={snapshot} quotes={quotes} quotesError={quotesError} />
@@ -256,6 +270,12 @@ export default function App(): JSX.Element {
                 <span className="user-chip">{user?.name ?? '已登录'}</span>
               </div>
             </div>
+            {updateStatus.state === 'downloaded' && (
+              <div className="update-banner">
+                <span>新版本 {updateStatus.version} 已下载完成，重启后生效</span>
+                <button className="btn primary" onClick={() => { void window.api.updater.install() }}>立即重启安装</button>
+              </div>
+            )}
             {sessionState === 'checking' ? <div className="page"><div className="panel empty-panel">正在检查登录状态…</div></div> : (
               <div className="content-scroll">{renderPage()}</div>
             )}

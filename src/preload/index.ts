@@ -16,6 +16,16 @@ const api = {
     getVersion: (): Promise<string> => ipcRenderer.invoke('app:getVersion'),
     openExternal: (url: string): Promise<boolean> => ipcRenderer.invoke('app:openExternal', url)
   },
+  updater: {
+    check: (): Promise<unknown> => ipcRenderer.invoke('update:check'),
+    install: (): Promise<boolean> => ipcRenderer.invoke('update:install'),
+    status: (): Promise<unknown> => ipcRenderer.invoke('update:status'),
+    onStatus: (callback: (status: unknown) => void): (() => void) => {
+      const handler = (_event: IpcRendererEvent, status: unknown): void => callback(status)
+      ipcRenderer.on('update:status', handler)
+      return () => ipcRenderer.removeListener('update:status', handler)
+    }
+  },
   backend: {
     login: (password: string): Promise<boolean> => ipcRenderer.invoke('backend:login', password),
     logout: (): Promise<boolean> => ipcRenderer.invoke('backend:logout'),

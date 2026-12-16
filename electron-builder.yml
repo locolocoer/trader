@@ -19,3 +19,8 @@ nsis:
   createStartMenuShortcut: true
   shortcutName: 多资产定投监控台
   uninstallDisplayName: 多资产定投监控台
+publish:
+  provider: github
+  owner: locolocoer
+  repo: trader
+  releaseType: release

@@ -13,6 +13,12 @@ declare global {
       getVersion: () => Promise<string>
       openExternal: (url: string) => Promise<boolean>
     }
+    updater: {
+      check: () => Promise<UpdateStatus>
+      install: () => Promise<boolean>
+      status: () => Promise<UpdateStatus>
+      onStatus: (callback: (status: UpdateStatus) => void) => () => void
+    }
     backend: {
       login: (password: string) => Promise<boolean>
       logout: () => Promise<boolean>
@@ -24,5 +30,12 @@ declare global {
 
   interface Window {
     api: DesktopApi
+  }
+
+  interface UpdateStatus {
+    state: 'idle' | 'checking' | 'available' | 'not-available' | 'downloading' | 'downloaded' | 'error' | 'dev'
+    version?: string
+    percent?: number
+    message?: string
   }
 }

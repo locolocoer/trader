@@ -1,4 +1,5 @@
 import { app, BrowserWindow, ipcMain, Menu, net, session, shell } from 'electron'
+import { autoUpdater } from 'electron-updater'
 import path from 'node:path'
 import fs from 'node:fs'
 
@@ -255,6 +256,49 @@ function createWindow(): void {
   }
 }
 
+interface UpdateStatus {
+  state: 'idle' | 'checking' | 'available' | 'not-available' | 'downloading' | 'downloaded' | 'error' | 'dev'
+  version?: string
+  percent?: number
+  message?: string
+}
+
+let updateStatus: UpdateStatus = { state: 'idle' }
+
+function sendUpdateStatus(status: UpdateStatus): void {
+  updateStatus = status
+  mainWindow?.webContents.send('update:status', status)
+}
+
+function setupAutoUpdater(): void {
+  autoUpdater.autoDownload = true
+  autoUpdater.autoInstallOnAppQuit = true
+  autoUpdater.on('checking-for-update', () => sendUpdateStatus({ state: 'checking' }))
+  autoUpdater.on('update-available', (info) => sendUpdateStatus({ state: 'available', version: info.version }))
+  autoUpdater.on('update-not-available', (info) => sendUpdateStatus({ state: 'not-available', version: info.version }))
+  autoUpdater.on('download-progress', (progress) => sendUpdateStatus({
+    state: 'downloading',
+    percent: Math.round(progress.percent),
+    message: `${(progress.transferred / 1048576).toFixed(1)}/${(progress.total / 1048576).toFixed(1)} MB`
+  }))
+  autoUpdater.on('update-downloaded', (info) => sendUpdateStatus({ state: 'downloaded', version: info.version }))
+  autoUpdater.on('error', (error) => sendUpdateStatus({ state: 'error', message: error instanceof Error ? error.message : String(error) }))
+}
+
+async function checkForUpdatesNow(): Promise<UpdateStatus> {
+  if (!app.isPackaged) {
+    const status: UpdateStatus = { state: 'dev', message: '开发模式不检查更新' }
+    sendUpdateStatus(status)
+    return status
+  }
+  try {
+    await autoUpdater.checkForUpdates()
+  } catch (error) {
+    sendUpdateStatus({ state: 'error', message: error instanceof Error ? error.message : String(error) })
+  }
+  return updateStatus
+}
+
 function registerIpc(): void {
   ipcMain.handle('window:minimize', () => {
     mainWindow?.minimize()
@@ -276,6 +320,14 @@ function registerIpc(): void {
     if (typeof url === 'string' && /^https?:\/\//.test(url)) void shell.openExternal(url)
     return true
   })
+
+  ipcMain.handle('update:check', async () => checkForUpdatesNow())
+  ipcMain.handle('update:install', () => {
+    if (!app.isPackaged) return false
+    setImmediate(() => autoUpdater.quitAndInstall())
+    return true
+  })
+  ipcMain.handle('update:status', () => updateStatus)
 
   ipcMain.handle('backend:login', async (_event, password: string) => {
     let response: SimpleResponse
@@ -377,8 +429,13 @@ if (!gotLock) {
     Menu.setApplicationMenu(null)
     loadCookie()
     await restoreSessionCookie()
+    setupAutoUpdater()
     registerIpc()
     createWindow()
+    if (app.isPackaged) {
+      setTimeout(() => { void checkForUpdatesNow() }, 5000)
+      setInterval(() => { void checkForUpdatesNow() }, 6 * 60 * 60 * 1000)
+    }
   })
 
   app.on('window-all-closed', () => {
