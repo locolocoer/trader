@@ -163,6 +163,10 @@ export type FundPerformancePoint = {
   netFlow: number;
   cumulativeProfit: number;
   cumulativeReturn: number;
+  /** 截至该日的累计买入成本（含期初持仓与手续费） */
+  cumulativeBuyCost: number;
+  /** 按累计投入成本计算的累计收益率，用于收益曲线；无成本时为 null */
+  costReturn: number | null;
   targetCumulativeReturn: number;
 };
 

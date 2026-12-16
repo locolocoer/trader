@@ -87,6 +87,8 @@ describe("基金持仓与收益计算", () => {
     const result = calculateFundPerformance(transactions, navByFund);
     expect(result.points.length).toBe(5);
     expect(result.points.at(-1)?.cumulativeProfit).toBeCloseTo(350, 8);
+    expect(result.points.at(-1)?.cumulativeBuyCost).toBeCloseTo(2000, 8);
+    expect(result.points.at(-1)?.costReturn).toBeCloseTo(350 / 2000, 8);
     expect(result.summary.cumulativeReturn).toBeGreaterThan(0.1);
     expect(result.summary.targetStatus).toBe("on-track");
   });

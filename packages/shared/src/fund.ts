@@ -323,7 +323,7 @@ export function computeFundPositions(
 export function generateFundDailyRecords(
   transactions: FundTransactionLike[],
   navByFund: Record<string, FundNavPoint[]>,
-): { date: string; totalValue: number; netFlow: number }[] {
+): { date: string; totalValue: number; netFlow: number; cumulativeBuyCost: number }[] {
   if (!transactions.length) return [];
   const sortedTransactions = [...transactions].sort((a, b) => a.date.localeCompare(b.date));
   const firstDate = sortedTransactions[0].date;
@@ -348,12 +348,14 @@ export function generateFundDailyRecords(
   const latestNav = new Map<string, number>();
   const shares = new Map<string, number>();
   // 建仓前补一个零市值基准点，让首笔买入的手续费/成本差进入累计收益，避免 TWR 与持仓收益差一笔费用。
-  const records: { date: string; totalValue: number; netFlow: number }[] = [{
+  const records: { date: string; totalValue: number; netFlow: number; cumulativeBuyCost: number }[] = [{
     date: formatDate(parseDate(firstDate) - DAY_MS),
     totalValue: 0,
     netFlow: 0,
+    cumulativeBuyCost: 0,
   }];
   let transactionIndex = 0;
+  let cumulativeBuyCost = 0;
 
   for (const date of dates) {
     while (transactionIndex < sortedTransactions.length && sortedTransactions[transactionIndex].date <= date) {
@@ -377,12 +379,13 @@ export function generateFundDailyRecords(
       if (quantity <= 0) continue;
       totalValue += quantity * (latestNav.get(code) ?? 0);
     }
-    let netFlow = 0;
-    for (const t of sortedTransactions) {
-      if (t.date !== date) continue;
-      netFlow += t.kind === "buy" ? t.amount + t.fee : -(t.amount - t.fee);
-    }
-    records.push({ date, totalValue, netFlow });
+  let netFlow = 0;
+  for (const t of sortedTransactions) {
+    if (t.date !== date) continue;
+    netFlow += t.kind === "buy" ? t.amount + t.fee : -(t.amount - t.fee);
+    if (t.kind === "buy") cumulativeBuyCost += t.amount + t.fee;
+  }
+  records.push({ date, totalValue, netFlow, cumulativeBuyCost });
   }
   return records;
 }
@@ -394,14 +397,20 @@ export function calculateFundPerformance(
 ): { points: FundPerformancePoint[]; summary: FundPerformanceSummary } {
   const records = generateFundDailyRecords(transactions, navByFund);
   const performance: PerformanceSummary = calculatePerformance(records, annualTarget);
-  const points: FundPerformancePoint[] = performance.points.map((point) => ({
-    date: point.date,
-    totalValue: point.totalValue,
-    netFlow: point.netFlow,
-    cumulativeProfit: point.cumulativeProfit,
-    cumulativeReturn: point.cumulativeReturn,
-    targetCumulativeReturn: point.targetCumulativeReturn,
-  }));
+  const costByDate = new Map(records.map((record) => [record.date, record.cumulativeBuyCost]));
+  const points: FundPerformancePoint[] = performance.points.map((point) => {
+    const cumulativeBuyCost = costByDate.get(point.date) ?? 0;
+    return {
+      date: point.date,
+      totalValue: point.totalValue,
+      netFlow: point.netFlow,
+      cumulativeProfit: point.cumulativeProfit,
+      cumulativeReturn: point.cumulativeReturn,
+      cumulativeBuyCost,
+      costReturn: cumulativeBuyCost > 0 ? point.cumulativeProfit / cumulativeBuyCost : null,
+      targetCumulativeReturn: point.targetCumulativeReturn,
+    };
+  });
   return {
     points,
     summary: {
