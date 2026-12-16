@@ -70,21 +70,13 @@ export function AllocationPage(): JSX.Element {
   const [selectedCode, setSelectedCode] = useState(readSelectedFund);
   const [expanded, setExpanded] = useState<Set<FundAllocationKey>>(new Set());
   const [search, setSearch] = useState("");
-  const [detailTab, setDetailTab] = useState<"plans" | "transactions">("plans");
+  const [detailTab, setDetailTab] = useState<"plans" | "transactions" | null>(null);
   const [drawer, setDrawer] = useState<DrawerState | null>(null);
   const [pendingDelete, setPendingDelete] = useState<DeleteState | null>(null);
   const [notice, setNotice] = useState<NoticeState | null>(null);
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const pendingSelection = useRef<string | null>(null);
-  const expandedInitialized = useRef(false);
-  const autoTabCode = useRef<string | null>(null);
-
-  useEffect(() => {
-    if (!data || expandedInitialized.current) return;
-    expandedInitialized.current = true;
-    setExpanded(new Set(data.categories.filter((category) => category.fundCount > 0).map((category) => category.key)));
-  }, [data]);
 
   useEffect(() => {
     if (!data) return;
@@ -99,15 +91,6 @@ export function AllocationPage(): JSX.Element {
     if (!available) {
       setSelectedCode(data.positions[0]?.code ?? data.funds[0]?.code ?? "");
     }
-  }, [data, selectedCode]);
-
-  useEffect(() => {
-    if (!selectedCode || !data) return;
-    if (autoTabCode.current === selectedCode) return;
-    autoTabCode.current = selectedCode;
-    const hasPlans = data.plans.some((plan) => plan.fundCode === selectedCode);
-    const hasTransactions = data.transactions.some((tx) => tx.fundCode === selectedCode);
-    setDetailTab(!hasPlans && hasTransactions ? "transactions" : "plans");
   }, [data, selectedCode]);
 
   useEffect(() => {
@@ -200,7 +183,6 @@ export function AllocationPage(): JSX.Element {
     setSelectedCode(code);
     setExpanded((prev) => new Set(prev).add(category));
     setDetailTab(action === "plan" ? "plans" : "transactions");
-    autoTabCode.current = code;
     setNotice({ tone: "success", text: message });
     void reload();
   };
@@ -209,6 +191,7 @@ export function AllocationPage(): JSX.Element {
     const position = data?.positions.find((item) => item.code === code);
     pendingSelection.current = null;
     setSelectedCode(code);
+    setDetailTab(null);
     if (position) setExpanded((prev) => new Set(prev).add(position.allocationKey));
     if (window.matchMedia("(max-width: 900px)").matches) {
       window.setTimeout(() => document.getElementById("fund-detail")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
@@ -222,6 +205,10 @@ export function AllocationPage(): JSX.Element {
       else next.add(key);
       return next;
     });
+  };
+
+  const toggleDetailTab = (tab: "plans" | "transactions"): void => {
+    setDetailTab((prev) => prev === tab ? null : tab);
   };
 
   const header = (
@@ -447,17 +434,17 @@ export function AllocationPage(): JSX.Element {
                 <div className="stat-card"><span>累计收益</span><strong className={toneClass(selectedPosition.totalPnl)}>{formatSignedMoney(selectedPosition.totalPnl)}</strong><small className={toneClass(selectedPosition.totalReturn)}>{formatPercent(selectedPosition.totalReturn)}</small></div>
               </div>
 
-              <div className="detail-tabs" role="tablist" aria-label="基金账本">
-                <button type="button" role="tab" aria-selected={detailTab === "plans"} className={detailTab === "plans" ? "active" : ""} onClick={() => setDetailTab("plans")}>
-                  定投计划 <span className="tab-count">{selectedPlans.length}</span>
+              <div className="detail-tabs" aria-label="基金账本">
+                <button type="button" aria-expanded={detailTab === "plans"} aria-controls="fund-detail-plans" className={detailTab === "plans" ? "active" : ""} onClick={() => toggleDetailTab("plans")}>
+                  定投计划 <span className="tab-count">{selectedPlans.length}</span><span className={`tab-caret ${detailTab === "plans" ? "is-open" : ""}`} aria-hidden="true">▾</span>
                 </button>
-                <button type="button" role="tab" aria-selected={detailTab === "transactions"} className={detailTab === "transactions" ? "active" : ""} onClick={() => setDetailTab("transactions")}>
-                  交易流水 <span className="tab-count">{selectedTransactions.length}</span>
+                <button type="button" aria-expanded={detailTab === "transactions"} aria-controls="fund-detail-transactions" className={detailTab === "transactions" ? "active" : ""} onClick={() => toggleDetailTab("transactions")}>
+                  交易流水 <span className="tab-count">{selectedTransactions.length}</span><span className={`tab-caret ${detailTab === "transactions" ? "is-open" : ""}`} aria-hidden="true">▾</span>
                 </button>
               </div>
 
               {detailTab === "plans" ? (
-                <div className="detail-tab-panel" role="tabpanel">
+                <div className="detail-tab-panel" id="fund-detail-plans">
                   <div className="tab-toolbar">
                     <span>到期按公布净值自动生成买入记录，重复执行不会重复入账。</span>
                     <button type="button" className="btn primary" disabled={!selectedFund || busy} onClick={() => { if (selectedFund) setDrawer({ mode: "plan", fundCode: selectedFund.code }); }}>
@@ -560,8 +547,8 @@ export function AllocationPage(): JSX.Element {
                     </div>
                   )}
                 </div>
-              ) : (
-                <div className="detail-tab-panel" role="tabpanel">
+              ) : detailTab === "transactions" ? (
+                <div className="detail-tab-panel" id="fund-detail-transactions">
                   <div className="tab-toolbar">
                     <span>期初持仓可添加多笔并分别记录平台；手动、期初和定投记录都可以删除或撤销，撤销定投后该期不会再次自动补记。</span>
                     <div className="tab-toolbar-actions">
@@ -623,7 +610,7 @@ export function AllocationPage(): JSX.Element {
                     </div>
                   )}
                 </div>
-              )}
+              ) : null}
             </>
           )}
         </section>

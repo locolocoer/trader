@@ -117,6 +117,8 @@ export const fundTransactions = mysqlTable("fund_transactions", {
   platform: varchar("platform", { length: 60 }),
   note: varchar("note", { length: 120 }),
   source: varchar("source", { length: 8 }).notNull().default("manual"),
+  /** 该笔定投交易是否已自动从现金账户扣款；历史旧交易保持 false。 */
+  cashApplied: boolean("cash_applied").notNull().default(false),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 }, (table) => [
   index("fund_tx_user_idx").on(table.userId),
@@ -140,3 +142,17 @@ export const fundPlanSkips = mysqlTable("fund_plan_skips", {
 ]);
 
 export type FundPlanSkipRow = typeof fundPlanSkips.$inferSelect;
+
+/** 用户级现金账户：只记录余额和校准时间，定投执行/退回时自动调整余额。 */
+export const cashAccounts = mysqlTable("cash_accounts", {
+  id: serial("id").primaryKey(),
+  userId: bigint("user_id", { mode: "number", unsigned: true }).notNull(),
+  balance: double("balance").notNull().default(0),
+  calibratedAt: timestamp("calibrated_at"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow().$onUpdate(() => new Date()),
+}, (table) => [
+  uniqueIndex("cash_account_user_unique").on(table.userId),
+]);
+
+export type CashAccountRow = typeof cashAccounts.$inferSelect;

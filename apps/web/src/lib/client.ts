@@ -5,6 +5,7 @@ import type {
 import type {
   IntradayPayload, MarketHistory, MarketHistoryAsset, MarketIntradayAsset, MarketQuotes,
 } from "@trader/shared/contracts/market";
+import type { CashAccount, CashAccountCalibrateInput } from "@trader/shared/contracts/cash";
 
 class ApiError extends Error {}
 
@@ -93,6 +94,8 @@ export const webApi: TraderApi = {
   async createOpeningPositions(input: FundOpeningPositionsInput): Promise<FundTransaction[]> {
     return trpcMutate("fund.opening.createMany", input);
   },
+  getCashAccount: () => trpcQuery<CashAccount>("cash.get"),
+  calibrateCashAccount: (input: CashAccountCalibrateInput) => trpcMutate<CashAccount>("cash.calibrate", input),
   async deleteTransaction(id: number): Promise<void> {
     await trpcMutate("fund.transaction.delete", { id });
   },

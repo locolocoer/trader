@@ -10,6 +10,7 @@ import type {
   FundTransaction,
 } from "./contracts/fund";
 import type { IntradayPayload, MarketHistory, MarketHistoryAsset, MarketIntradayAsset, MarketQuotes } from "./contracts/market";
+import type { CashAccount, CashAccountCalibrateInput } from "./contracts/cash";
 
 export type SessionUser = {
   id: number;
@@ -36,6 +37,8 @@ export interface TraderApi {
   addTransaction(input: FundManualTransactionInput): Promise<FundTransaction>;
   createOpeningPosition(input: FundOpeningPositionInput): Promise<FundTransaction>;
   createOpeningPositions(input: FundOpeningPositionsInput): Promise<FundTransaction[]>;
+  getCashAccount(): Promise<CashAccount>;
+  calibrateCashAccount(input: CashAccountCalibrateInput): Promise<CashAccount>;
   deleteTransaction(id: number): Promise<void>;
   getMarketQuotes(): Promise<MarketQuotes>;
   getMarketHistory(asset: MarketHistoryAsset): Promise<MarketHistory>;

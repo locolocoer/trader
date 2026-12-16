@@ -98,12 +98,24 @@ CREATE TABLE IF NOT EXISTS `fund_transactions` (
   `platform` varchar(60) DEFAULT NULL,
   `note` varchar(120) DEFAULT NULL,
   `source` varchar(8) NOT NULL DEFAULT 'manual',
+  `cash_applied` tinyint(1) NOT NULL DEFAULT 0,
   `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   KEY `fund_tx_user_idx` (`user_id`),
   KEY `fund_tx_fund_idx` (`fund_code`),
   KEY `fund_tx_date_idx` (`date`),
   UNIQUE KEY `fund_tx_plan_schedule_unique` (`plan_id`, `scheduled_date`, `kind`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `cash_accounts` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `user_id` bigint unsigned NOT NULL,
+  `balance` double NOT NULL DEFAULT 0,
+  `calibrated_at` timestamp NULL DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `cash_account_user_unique` (`user_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `fund_plan_skips` (

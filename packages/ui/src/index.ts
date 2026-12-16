@@ -5,6 +5,7 @@ export { LoginScreen } from "./login";
 export { AllocationPage } from "./pages/AllocationPage";
 export { MarketPage } from "./pages/MarketPage";
 export { PerformancePage } from "./pages/PerformancePage";
+export { CashPage } from "./pages/CashPage";
 export { SettingsPage } from "./pages/SettingsPage";
 export { LineChart } from "./components/LineChart";
 export type { ChartPoint, ChartSeries } from "./components/LineChart";

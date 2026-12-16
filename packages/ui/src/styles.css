@@ -388,6 +388,19 @@ input[type="checkbox"] { width: 16px; height: 16px; flex: 0 0 16px; }
 .chart-empty, .chart-loading { padding: 28px 0; text-align: center; color: var(--text-muted); font-size: 11.5px; }
 .chart-loading { padding: 52px 0; }
 
+/* Cash account */
+.cash-balance-panel { display: flex; flex-direction: column; gap: 14px; }
+.cash-balance-panel .panel-head { margin-bottom: 0; }
+.cash-balance-value { display: flex; flex-direction: column; gap: 4px; }
+.cash-balance-value > span { color: var(--text-muted); font-size: 12px; }
+.cash-balance-value strong { font-size: 38px; line-height: 1.15; letter-spacing: -.03em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.cash-meta-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.cash-meta-grid > div { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-card-soft); }
+.cash-meta-grid span { color: var(--text-muted); font-size: 11.5px; }
+.cash-meta-grid strong { color: var(--text-secondary); font-size: 12.5px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.cash-calibrate-form { display: flex; flex-direction: column; gap: 12px; }
+.cash-calibrate-form .btn { align-self: flex-start; }
+
 /* Settings */
 .appearance-panel { display: flex; flex-direction: column; gap: 2px; }
 .appearance-switch { align-self: flex-start; margin-top: 2px; }
@@ -572,6 +585,8 @@ button { -webkit-tap-highlight-color: transparent; }
 }
 .detail-tabs button:hover { color: var(--text-primary); }
 .detail-tabs button.active { color: var(--accent); border-bottom-color: var(--accent); }
+.tab-caret { display: inline-block; margin-left: 1px; color: var(--text-muted); font-size: 10px; line-height: 1; transform: rotate(-90deg); transition: transform .15s ease; }
+.tab-caret.is-open { transform: rotate(0deg); }
 .tab-count { min-width: 20px; padding: 1px 6px; border-radius: 999px; background: var(--surface-2); color: var(--text-secondary); font-size: 11px; text-align: center; }
 .detail-tabs button.active .tab-count { color: var(--accent); background: var(--accent-soft); }
 .detail-tab-panel { display: flex; flex-direction: column; gap: 12px; }

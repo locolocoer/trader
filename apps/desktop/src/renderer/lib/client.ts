@@ -1,6 +1,7 @@
 import type { TraderApi, SessionUser } from "@trader/shared/api";
 import type { FundAllocationKey, FundInfo, FundManualTransactionInput, FundOpeningPositionInput, FundOpeningPositionsInput, FundPlanInput, FundPlanView, FundTransaction } from "@trader/shared/contracts/fund";
 import type { IntradayPayload, MarketHistory, MarketHistoryAsset, MarketIntradayAsset, MarketQuotes } from "@trader/shared/contracts/market";
+import type { CashAccount, CashAccountCalibrateInput } from "@trader/shared/contracts/cash";
 
 const backend = window.api.backend;
 
@@ -46,6 +47,8 @@ export const desktopApi: TraderApi = {
   async createOpeningPositions(input: FundOpeningPositionsInput): Promise<FundTransaction[]> {
     return backend.mutate("fund.opening.createMany", input) as Promise<FundTransaction[]>;
   },
+  getCashAccount: () => backend.query("cash.get") as Promise<CashAccount>,
+  calibrateCashAccount: (input: CashAccountCalibrateInput) => backend.mutate("cash.calibrate", input) as Promise<CashAccount>,
   async deleteTransaction(id: number): Promise<void> {
     await backend.mutate("fund.transaction.delete", { id });
   },

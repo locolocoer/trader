@@ -38,6 +38,7 @@ import { fundNavHistory, fundPlanSkips, fundPlans, fundTransactions, funds, type
 import { getDb } from "./queries/connection";
 import { fetchFundProfile, fetchFullNavHistory, fetchRecentNav, type FundProfile, type FundNavSourcePoint } from "./fund-source";
 import { log } from "./lib/logger";
+import { applyCashDelta } from "./cash-service";
 
 const PLAN_HISTORY_LIMIT = 120;
 
@@ -388,11 +389,19 @@ async function applyDuePlansForUser(userId: number, today: string): Promise<numb
   }
   if (!toInsert.length) return 0;
   let inserted = 0;
-  for (let index = 0; index < toInsert.length; index += 200) {
-    const chunk = toInsert.slice(index, index + 200);
-    const result = await db.insert(fundTransactions).ignore().values(chunk);
-    inserted += (result as unknown as [{ affectedRows?: number }])[0]?.affectedRows ?? chunk.length;
-  }
+  // 定投交易与现金扣款放在同一事务里：只有真正插入成功的交易才扣现金。
+  await db.transaction(async (tx) => {
+    for (const row of toInsert) {
+      const result = await tx.insert(fundTransactions).ignore().values({
+        ...row,
+        cashApplied: true,
+      });
+      const affected = Number((result as unknown as [{ affectedRows?: number }])[0]?.affectedRows ?? 0);
+      if (affected === 0) continue;
+      inserted += 1;
+      await applyCashDelta(tx, userId, -(row.amount + (row.fee ?? 0)));
+    }
+  });
   log.info("fund plans executed", { userId, count: inserted });
   return inserted;
 }
@@ -648,6 +657,18 @@ export async function resetFundPlan(userId: number, id: number): Promise<void> {
     .where(and(eq(fundPlans.id, id), eq(fundPlans.userId, userId))).limit(1);
   if (!existing) throw new Error("定投计划不存在");
   await db.transaction(async (tx) => {
+    const planRows = await tx.select({
+      amount: fundTransactions.amount,
+      fee: fundTransactions.fee,
+      cashApplied: fundTransactions.cashApplied,
+    }).from(fundTransactions).where(and(
+      eq(fundTransactions.userId, userId),
+      eq(fundTransactions.planId, id),
+      eq(fundTransactions.source, "plan"),
+    ));
+    const refund = planRows
+      .filter((row) => row.cashApplied)
+      .reduce((sum, row) => sum + row.amount + row.fee, 0);
     await tx.delete(fundTransactions).where(and(
       eq(fundTransactions.userId, userId),
       eq(fundTransactions.planId, id),
@@ -655,6 +676,7 @@ export async function resetFundPlan(userId: number, id: number): Promise<void> {
     ));
     await tx.delete(fundPlanSkips).where(and(eq(fundPlanSkips.userId, userId), eq(fundPlanSkips.planId, id)));
     await tx.delete(fundPlans).where(and(eq(fundPlans.id, id), eq(fundPlans.userId, userId)));
+    if (refund > 0) await applyCashDelta(tx, userId, refund);
   });
   log.info("fund plan reset", { userId, planId: id });
 }
@@ -778,14 +800,19 @@ export async function deleteManualFundTransaction(userId: number, id: number): P
   const [row] = await db.select().from(fundTransactions)
     .where(and(eq(fundTransactions.id, id), eq(fundTransactions.userId, userId))).limit(1);
   if (!row) throw new Error("交易记录不存在");
-  if (row.source === "plan" && row.planId !== null && row.scheduledDate !== null) {
-    await db.insert(fundPlanSkips).ignore().values({
-      userId,
-      planId: row.planId,
-      scheduledDate: row.scheduledDate,
-    });
-  }
-  await db.delete(fundTransactions).where(eq(fundTransactions.id, id));
+  await db.transaction(async (tx) => {
+    if (row.source === "plan" && row.planId !== null && row.scheduledDate !== null) {
+      await tx.insert(fundPlanSkips).ignore().values({
+        userId,
+        planId: row.planId,
+        scheduledDate: row.scheduledDate,
+      });
+    }
+    await tx.delete(fundTransactions).where(eq(fundTransactions.id, id));
+    if (row.source === "plan" && row.cashApplied) {
+      await applyCashDelta(tx, userId, row.amount + row.fee);
+    }
+  });
 }
 
 export async function setFundAllocation(code: string, allocationKey: FundAllocationKey): Promise<void> {
