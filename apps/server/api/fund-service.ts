@@ -415,6 +415,13 @@ export async function getFundDashboard(userId: number): Promise<FundDashboard> {
   }));
 
   const performance = calculateFundPerformance(txLikes, navByFund);
+  const fundPerformance = Object.fromEntries(positions.map((position) => [
+    position.code,
+    calculateFundPerformance(
+      txLikes.filter((tx) => tx.fundCode === position.code),
+      { [position.code]: navByFund[position.code] ?? [] },
+    ),
+  ]));
   const fundInfoMap = new Map(fundInfos.map((fund) => [fund.code, fund]));
   const existingKeys = new Set(transactionRows
     .filter((row) => row.planId !== null && row.scheduledDate !== null)
@@ -460,6 +467,7 @@ export async function getFundDashboard(userId: number): Promise<FundDashboard> {
     },
     categories,
     performance: { points: performancePoints, summary },
+    fundPerformance,
     navUpdatedAt: updatedAt,
   };
 }

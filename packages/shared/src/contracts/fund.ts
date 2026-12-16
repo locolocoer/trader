@@ -175,6 +175,11 @@ export type FundPerformanceSummary = {
   latestDailyReturn: number | null;
 };
 
+export type FundPerformanceSeries = {
+  points: FundPerformancePoint[];
+  summary: FundPerformanceSummary;
+};
+
 export type FundCategorySummary = {
   key: FundAllocationKey;
   label: string;
@@ -205,10 +210,9 @@ export type FundDashboard = {
     totalBuyCost: number;
   };
   categories: FundCategorySummary[];
-  performance: {
-    points: FundPerformancePoint[];
-    summary: FundPerformanceSummary;
-};
+  performance: FundPerformanceSeries;
+  /** 每只基金自己的累计收益曲线，key 为基金代码 */
+  fundPerformance: Record<string, FundPerformanceSeries>;
   navUpdatedAt: string | null;
 }
 
