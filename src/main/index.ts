@@ -6,6 +6,10 @@ import fs from 'node:fs'
 const SITE = 'https://fdx.flyingfry.cn'
 const COOKIE_NAME = 'kimi_sid'
 
+// 有些网络/代理环境下系统 DNS 无法解析本站域名（浏览器开了安全 DNS 时可打开），
+// 给 Chromium 网络栈加一条静态解析，保证 API 请求不依赖系统 DNS。
+app.commandLine.appendSwitch('host-resolver-rules', 'MAP fdx.flyingfry.cn 154.9.255.147')
+
 interface AppState {
   cookie?: string
 }
