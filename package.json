@@ -1,6 +1,6 @@
 {
   "name": "trader",
-  "version": "2.11.0",
+  "version": "2.12.0",
   "private": true,
   "description": "多资产基金/定投投资平台：一个后端、一个 Web 端、一个 Windows 桌面端",
   "workspaces": [
