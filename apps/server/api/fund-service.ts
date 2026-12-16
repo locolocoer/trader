@@ -595,7 +595,7 @@ export async function createFundOpeningPosition(userId: number, input: FundOpeni
     .where(and(eq(fundNavHistory.fundCode, input.fundCode), sql`${fundNavHistory.nav} > 0`))
     .orderBy(desc(fundNavHistory.date)).limit(1);
   if (!navRow) throw new Error("该基金暂无可用净值，无法按持仓金额折算份额");
-  const shares = input.marketValue / navRow.nav;
+  const shares = input.shares !== undefined ? input.shares : (input.marketValue as number) / navRow.nav;
   const result = await db.insert(fundTransactions).values({
     userId,
     fundCode: input.fundCode,

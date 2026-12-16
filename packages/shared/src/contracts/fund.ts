@@ -232,13 +232,21 @@ export const fundManualTransactionInputSchema = z.object({
 
 export type FundManualTransactionInput = z.infer<typeof fundManualTransactionInputSchema>;
 
-/** 补记已有持仓：直接给出当前市值与持仓总成本，份额按最新公布净值折算。 */
+/**
+ * 补记已有持仓：新界面直接给出持有份额与持仓总成本；
+ * marketValue 保留给已发布客户端，服务端会按最新净值折算份额。
+ */
 export const fundOpeningPositionInputSchema = z.object({
   fundCode: fundCodeSchema,
-  marketValue: z.number().finite().positive().max(1_000_000_000),
+  shares: z.number().finite().positive().max(1_000_000_000).optional(),
+  marketValue: z.number().finite().positive().max(1_000_000_000).optional(),
   costBasis: z.number().finite().min(0).max(1_000_000_000),
   platform: z.string().max(60).nullable().optional(),
   note: z.string().max(120).nullable().optional(),
+}).superRefine((value, ctx) => {
+  if ((value.shares === undefined) === (value.marketValue === undefined)) {
+    ctx.addIssue({ code: "custom", message: "请提供持有份额或持有金额之一", path: ["shares"] });
+  }
 });
 
 export type FundOpeningPositionInput = z.infer<typeof fundOpeningPositionInputSchema>;

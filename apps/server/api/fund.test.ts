@@ -9,6 +9,7 @@ import {
   type FundTransactionLike,
 } from "@trader/shared/fund";
 import { parsePingzhongData } from "./fund-source";
+import { fundOpeningPositionInputSchema } from "@trader/shared/contracts/fund";
 
 describe("基金分类识别", () => {
   it("按名称和天天基金类型细分资产", () => {
@@ -119,5 +120,14 @@ describe("期初持仓", () => {
     expect(position.avgCost).toBeCloseTo(1.8, 8);
     expect(position.holdingPnl).toBeCloseTo(1000, 8);
     expect(position.totalReturn).toBeCloseTo(1000 / 9000, 8);
+  });
+});
+
+describe("期初持仓输入", () => {
+  it("支持持有份额或持有金额，且只能二选一", () => {
+    expect(fundOpeningPositionInputSchema.safeParse({ fundCode: "000001", shares: 1000, costBasis: 900 }).success).toBe(true);
+    expect(fundOpeningPositionInputSchema.safeParse({ fundCode: "000001", marketValue: 1000, costBasis: 900 }).success).toBe(true);
+    expect(fundOpeningPositionInputSchema.safeParse({ fundCode: "000001", shares: 1000, marketValue: 1000, costBasis: 900 }).success).toBe(false);
+    expect(fundOpeningPositionInputSchema.safeParse({ fundCode: "000001", costBasis: 900 }).success).toBe(false);
   });
 });
