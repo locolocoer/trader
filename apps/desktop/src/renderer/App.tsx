@@ -6,10 +6,9 @@ import AllocationPage from './pages/AllocationPage'
 import PerformancePage from './pages/PerformancePage'
 import ChartPage from './pages/ChartPage'
 import PaperPage from './pages/PaperPage'
-import FundPage from './pages/FundPage'
 import MethodPage from './pages/MethodPage'
 
-type PageKey = 'today' | 'allocation' | 'fund' | 'performance' | 'chart' | 'paper' | 'method'
+type PageKey = 'today' | 'allocation' | 'performance' | 'chart' | 'paper' | 'method'
 
 function Icon({ children }: { children: ReactNode }): JSX.Element {
   return (
@@ -22,7 +21,6 @@ function Icon({ children }: { children: ReactNode }): JSX.Element {
 const NAV: { key: PageKey; label: string; icon: JSX.Element }[] = [
   { key: 'today', label: '今日执行', icon: <Icon><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></Icon> },
   { key: 'allocation', label: '资产配置', icon: <Icon><path d="M12 3a9 9 0 1 0 9 9h-9z" /><path d="M12 3v9h9a9 9 0 0 0-9-9z" /></Icon> },
-  { key: 'fund', label: '基金定投', icon: <Icon><rect x="3" y="6" width="18" height="14" rx="2" /><path d="M3 10h18" /><path d="M7 6V4h10v2" /><circle cx="16.5" cy="15" r="1" /></Icon> },
   { key: 'performance', label: '收益跟踪', icon: <Icon><path d="M3 17l6-6 4 4 7-8" /><path d="M14 7h6v6" /></Icon> },
   { key: 'chart', label: '走势看盘', icon: <Icon><path d="M4 20V4" /><path d="M4 20h16" /><path d="M8 15l3.5-4 3 2.5L19 8" /></Icon> },
   { key: 'paper', label: '模拟盘', icon: <Icon><path d="M9 3h6" /><path d="M10 3v6L5 19a1.5 1.5 0 0 0 1.3 2h11.4a1.5 1.5 0 0 0 1.3-2l-5-10V3" /><path d="M8 15h8" /></Icon> },
@@ -32,7 +30,6 @@ const NAV: { key: PageKey; label: string; icon: JSX.Element }[] = [
 const PAGE_META: Record<PageKey, { title: string; subtitle: string }> = {
   today: { title: '今日执行', subtitle: '基于云端持仓与实时行情计算本月执行计划' },
   allocation: { title: '资产配置', subtitle: '编辑持仓与可投资金，保存后同步到线上同一账户' },
-  fund: { title: '基金定投', subtitle: '按 6 位基金代码识别基金，自动拉取净值、计算收益并到期执行定投' },
   performance: { title: '收益跟踪', subtitle: '来自云端逐日记录的时间加权收益与目标进度' },
   chart: { title: '走势看盘', subtitle: '沪深300、纳指100、标普500等参考指数' },
   paper: { title: '量化模拟盘', subtitle: '14 个策略等额资金并行对比，虚拟账户不涉及真实交易' },
@@ -149,9 +146,7 @@ export default function App(): JSX.Element {
   const renderPage = (): JSX.Element => {
     switch (page) {
       case 'allocation':
-        return <AllocationPage snapshot={snapshot} onSaved={(next) => setSnapshot(next)} />
-      case 'fund':
-        return <FundPage />
+        return <AllocationPage snapshot={snapshot} onSaved={(next) => setSnapshot(next)} onPortfolioChanged={() => { void refreshAll() }} />
       case 'performance':
         return <PerformancePage snapshot={snapshot} />
       case 'chart':

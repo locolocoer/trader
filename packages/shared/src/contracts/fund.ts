@@ -44,10 +44,29 @@ export type FundPlanFrequency = z.infer<typeof fundPlanFrequencySchema>;
 export const fundTransactionKindSchema = z.enum(["buy", "sell"]);
 export type FundTransactionKind = z.infer<typeof fundTransactionKindSchema>;
 
+/**
+ * 现有资产配置分类（与网站旧版 holdings 的七个目标分类 + 现金一一对应）。
+ * 基金通过 allocationKey 归属到这些分类，分类的市值再由各基金账本汇总。
+ */
+export const FUND_ALLOCATION_KEYS = ["csi300", "nasdaq", "sp500", "dividend", "tech", "bond", "gold", "cash"] as const;
+export type FundAllocationKey = (typeof FUND_ALLOCATION_KEYS)[number];
+export const fundAllocationKeySchema = z.enum(FUND_ALLOCATION_KEYS);
+export const FUND_ALLOCATION_META: Record<FundAllocationKey, { label: string; target: number | null; color: string }> = {
+  csi300: { label: "沪深300", target: 5, color: "#5eead4" },
+  nasdaq: { label: "纳指100", target: 45, color: "#60a5fa" },
+  sp500: { label: "标普500", target: 10, color: "#f472b6" },
+  dividend: { label: "标普红利低波50", target: 5, color: "#fbbf24" },
+  tech: { label: "其他科技", target: 15, color: "#a78bfa" },
+  bond: { label: "债券基金", target: 15, color: "#34d399" },
+  gold: { label: "黄金", target: 5, color: "#fb923c" },
+  cash: { label: "现金", target: null, color: "#94a3b8" },
+};
+
 export const fundInfoSchema = z.object({
   code: fundCodeSchema,
   name: z.string().min(1).max(120),
   assetClass: fundAssetClassSchema,
+  allocationKey: fundAllocationKeySchema,
   category: z.string().max(80),
   company: z.string().max(120).nullable().optional(),
   latestNav: z.number().positive().nullable(),
@@ -120,6 +139,7 @@ export type FundPosition = {
   name: string;
   assetClass: FundAssetClass;
   assetClassLabel: string;
+  allocationKey: FundAllocationKey;
   category: string;
   company: string | null;
   shares: number;
@@ -164,6 +184,23 @@ export type FundAssetClassSummary = {
   fundCount: number;
 };
 
+export type FundCategorySummary = {
+  key: FundAllocationKey;
+  label: string;
+  target: number | null;
+  color: string;
+  /** 旧版按分类登记的尚未拆分到基金的金额 */
+  legacyValue: number;
+  /** 本分类下各基金账本的当前市值合计 */
+  fundMarketValue: number;
+  /** 分类合计 = legacyValue + fundMarketValue */
+  totalValue: number;
+  weight: number;
+  fundCount: number;
+  profit: number;
+  funds: FundPosition[];
+};
+
 export type FundDashboard = {
   asOf: string;
   funds: FundInfo[];
@@ -181,14 +218,27 @@ export type FundDashboard = {
     totalBuyCost: number;
   };
   assetClasses: FundAssetClassSummary[];
+  categories: FundCategorySummary[];
+  combinedValue: number;
   performance: {
     points: FundPerformancePoint[];
     summary: FundPerformanceSummary;
-  };
+};
   navUpdatedAt: string | null;
 }
 
 export const fundResolveInputSchema = z.object({ code: fundCodeSchema });
+
+export const fundAllocationInputSchema = z.object({
+  code: fundCodeSchema,
+  allocationKey: fundAllocationKeySchema,
+});
+
+export const fundImportLegacyInputSchema = z.object({
+  categoryKey: fundAllocationKeySchema,
+  code: fundCodeSchema,
+  amount: z.number().finite().positive().max(1_000_000_000),
+});
 
 export const fundManualTransactionInputSchema = z.object({
   fundCode: fundCodeSchema,

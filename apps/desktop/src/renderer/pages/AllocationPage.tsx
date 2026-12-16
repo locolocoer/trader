@@ -2,6 +2,7 @@ import { useEffect, useState, type JSX } from 'react'
 import type { ExecutionAssetKey, PortfolioPayload, PortfolioSnapshot } from '../lib/types'
 import { ASSET_LABELS, ASSET_COLORS, TARGETS } from '../lib/types'
 import { api, money, percent } from '../lib/api'
+import FundAllocationPanel from './FundAllocationPanel'
 
 const EDIT_KEYS: { key: string; label: string; target?: number; color: string }[] = [
   { key: 'csi300', label: '沪深300', target: 5, color: ASSET_COLORS.csi300 },
@@ -16,9 +17,10 @@ const EDIT_KEYS: { key: string; label: string; target?: number; color: string }[
 
 type Draft = Record<string, string>
 
-export default function AllocationPage({ snapshot, onSaved }: {
+export default function AllocationPage({ snapshot, onSaved, onPortfolioChanged }: {
   snapshot: PortfolioSnapshot | null
   onSaved: (snapshot: PortfolioSnapshot) => void
+  onPortfolioChanged?: () => void
 }): JSX.Element {
   const [draft, setDraft] = useState<Draft>({})
   const [surplus, setSurplus] = useState('')
@@ -101,8 +103,8 @@ export default function AllocationPage({ snapshot, onSaved }: {
       <section className="panel">
         <div className="panel-head">
           <div>
-            <h3>持仓与配置</h3>
-            <span className="muted">编号、金额修改后点保存，直接写入线上同一份账户数据</span>
+            <h3>旧版分类汇总（未拆分部分，可编辑）</h3>
+            <span className="muted">修改后保存到云端；下方按同一组分类展示具体基金账户与独立账本</span>
           </div>
           <div className="head-actions">
             <button className="btn" disabled={saving} onClick={() => void save()}>{saving ? '保存中…' : '保存到云端'}</button>
@@ -171,6 +173,7 @@ export default function AllocationPage({ snapshot, onSaved }: {
           </div>
         </div>
       </section>
+      <FundAllocationPanel onPortfolioChanged={onPortfolioChanged} />
     </div>
   )
 }

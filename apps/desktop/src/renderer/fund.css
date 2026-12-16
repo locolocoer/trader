@@ -54,9 +54,55 @@
 .fund-link.danger { color: var(--danger); }
 .fund-tx-wrap { max-height: 330px; overflow-y: auto; }
 .data-table small { display: block; color: var(--text-secondary); font-size: 10.5px; margin-top: 2px; }
+.fund-allocation { display: flex; flex-direction: column; gap: 14px; }
+.fund-category-list { display: flex; flex-direction: column; gap: 12px; }
+.fund-category { border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-card); padding: 12px 14px; }
+.fund-category-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; flex-wrap: wrap; margin-bottom: 8px; }
+.fund-category-name { display: flex; align-items: center; gap: 9px; }
+.fund-category-dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
+.fund-category-name strong { display: block; font-size: 14px; }
+.fund-category-name span { display: block; margin-top: 2px; color: var(--text-secondary); font-size: 11.5px; }
+.fund-category-total { text-align: right; white-space: nowrap; }
+.fund-category-total strong { display: block; font-size: 17px; font-variant-numeric: tabular-nums; }
+.fund-category-total span { display: block; margin-top: 2px; color: var(--text-secondary); font-size: 11px; }
+.fund-legacy { margin: 0 0 9px; color: var(--text-secondary); font-size: 12px; line-height: 1.6; }
+.fund-legacy-hint { padding: 8px 10px; border: 1px dashed var(--border); border-radius: var(--radius-sm); background: rgba(5, 8, 16, .3); }
+.fund-legacy-form { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0 0 9px; padding: 8px 10px; border: 1px solid rgba(251, 191, 36, .22); border-radius: var(--radius-sm); background: rgba(251, 191, 36, .05); font-size: 11.5px; }
+.fund-legacy-form strong { color: #fbbf24; }
+.fund-legacy-form select, .fund-legacy-form input { border: 1px solid var(--border); border-radius: 6px; background: rgba(5, 8, 16, .55); color: var(--text-primary); padding: 5px 7px; font-size: 11.5px; }
+.fund-legacy-form input { width: 110px; text-align: right; }
+.fund-legacy-form small { flex-basis: 100%; }
+.fund-accounts { display: flex; flex-direction: column; gap: 8px; }
+.fund-account { border: 1px solid var(--border); border-radius: var(--radius-sm); background: rgba(5, 8, 16, .32); overflow: hidden; }
+.fund-account > summary { display: flex; align-items: center; gap: 14px; padding: 9px 11px; cursor: pointer; list-style: none; }
+.fund-account > summary::-webkit-details-marker { display: none; }
+.fund-account > summary::before { content: "+"; color: var(--accent); font-weight: 700; width: 12px; flex-shrink: 0; }
+.fund-account[open] > summary::before { content: "−"; }
+.fund-account-title { flex: 1; min-width: 0; }
+.fund-account-title strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.fund-account-title small { display: block; color: var(--text-secondary); font-size: 10.5px; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fund-account-quote { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; font-size: 12.5px; }
+.fund-account-quote small { display: block; font-size: 11px; margin-top: 2px; }
+.fund-account-plan-count { color: var(--text-secondary); font-size: 11px; white-space: nowrap; }
+.fund-account-body { border-top: 1px solid var(--border); padding: 12px; display: flex; flex-direction: column; gap: 14px; }
+.fund-account-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 14px; }
+.fund-account-grid > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.fund-account-grid span { color: var(--text-secondary); font-size: 10.5px; }
+.fund-account-grid strong { font-size: 13px; font-variant-numeric: tabular-nums; }
+.fund-account-grid small { color: var(--text-secondary); font-size: 10.5px; }
+.fund-account-grid select { border: 1px solid var(--border); border-radius: 6px; background: rgba(5, 8, 16, .55); color: var(--text-primary); padding: 5px 7px; font-size: 11.5px; }
+.fund-account-section { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.fund-account-section-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.fund-account-section-head strong { font-size: 12px; }
+.fund-account-section-head span { color: var(--text-secondary); font-size: 11px; }
+.fund-account-tx { max-height: 240px; overflow-y: auto; }
+.fund-hint { margin: 4px 0; color: var(--text-secondary); font-size: 11.5px; }
+.fund-link { border: none; background: transparent; color: var(--accent); font-size: 11.5px; cursor: pointer; padding: 2px 3px; display: inline-flex; align-items: center; gap: 3px; }
+.fund-link.danger { color: var(--danger); }
 @media (max-width: 1180px) {
   .fund-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .fund-grid { grid-template-columns: 1fr; }
   .fund-class-row { grid-template-columns: 120px 1fr 110px; }
   .fund-field-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fund-account-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

@@ -3,7 +3,7 @@ import type {
   PortfolioSnapshot, SessionUser
 } from './types'
 import type {
-  FundDashboard, FundInfo, FundManualTransactionInput, FundPlanInput, FundPlanView, FundTransaction
+  FundAllocationKey, FundDashboard, FundInfo, FundManualTransactionInput, FundPlanInput, FundPlanView, FundTransaction
 } from '@trader/shared/contracts/fund'
 
 const backend = window.api.backend
@@ -24,6 +24,10 @@ export const api = {
   getFundDashboard: (): Promise<FundDashboard> => backend.query('/api/trpc/fund.dashboard') as Promise<FundDashboard>,
   resolveFund: (code: string): Promise<FundInfo> => backend.mutate('/api/trpc/fund.resolve', { code }) as Promise<FundInfo>,
   refreshFund: (): Promise<FundDashboard> => backend.mutate('/api/trpc/fund.refresh') as Promise<FundDashboard>,
+  setFundAllocation: (code: string, allocationKey: FundAllocationKey): Promise<{ ok: boolean }> =>
+    backend.mutate('/api/trpc/fund.setAllocation', { code, allocationKey }) as Promise<{ ok: boolean }>,
+  importFundLegacy: (categoryKey: FundAllocationKey, code: string, amount: number): Promise<{ ok: true; date: string; nav: number; shares: number; revision: number }> =>
+    backend.mutate('/api/trpc/fund.importLegacy', { categoryKey, code, amount }) as Promise<{ ok: true; date: string; nav: number; shares: number; revision: number }>,
   createFundPlan: (input: FundPlanInput): Promise<FundPlanView> =>
     backend.mutate('/api/trpc/fund.plan.create', input) as Promise<FundPlanView>,
   updateFundPlan: (id: number, plan: FundPlanInput): Promise<{ ok: boolean }> =>

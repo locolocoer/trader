@@ -77,6 +77,7 @@ export const funds = mysqlTable("funds", {
   code: varchar("code", { length: 16 }).notNull().unique(),
   name: varchar("name", { length: 120 }).notNull(),
   assetClass: varchar("asset_class", { length: 40 }).notNull().default("other"),
+  allocationKey: varchar("allocation_key", { length: 16 }),
   category: varchar("category", { length: 80 }).notNull().default(""),
   company: varchar("company", { length: 120 }),
   currency: varchar("currency", { length: 8 }).notNull().default("CNY"),

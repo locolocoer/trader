@@ -1,15 +1,16 @@
-import type { JSX } from 'react'
-import type { ExecutionAssetKey, MarketQuotes, PortfolioPayload, PortfolioSnapshot } from '../lib/types'
+import { useEffect, useMemo, useState, type JSX } from 'react'
+import type { FundAllocationKey, FundDashboard } from '@trader/shared/contracts/fund'
+import type { ExecutionAssetKey, MarketQuotes, PortfolioSnapshot } from '../lib/types'
 import { ASSET_LABELS, ASSET_COLORS, TARGETS } from '../lib/types'
 import { calculateMonthlyBaseContributions, subtractMonthlyNetFlows, type ExecutionValues } from '../lib/strategy'
-import { money, percentPoints, pnlClass, signedMoney } from '../lib/api'
+import { api, money, percentPoints, pnlClass, signedMoney } from '../lib/api'
 
 function emptyExecution(): ExecutionValues {
   return { csi300: 0, nasdaq: 0, sp500: 0, dividend: 0, tech: 0, bond: 0, gold: 0 }
 }
 
-function toExecutionHoldings(payload: PortfolioPayload): ExecutionValues {
-  const h = payload.holdings
+function toExecutionHoldings(holdings: PortfolioSnapshot['payload']['holdings']): ExecutionValues {
+  const h = holdings
   return {
     csi300: h.csi300,
     nasdaq: (h.nasdaq ?? 0) + (h.nasdaqOtc ?? 0),
@@ -40,8 +41,34 @@ export default function TodayPage({ snapshot, quotes, quotesError }: {
 }): JSX.Element {
   const payload = snapshot?.payload
   const holdings = payload?.holdings
-  const holdingTotal = holdings
-    ? Object.values(holdings).reduce((sum, value) => sum + (Number.isFinite(value) ? value : 0), 0)
+  const [fundDashboard, setFundDashboard] = useState<FundDashboard | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    void api.getFundDashboard()
+      .then((data) => { if (!cancelled) setFundDashboard(data) })
+      .catch(() => undefined)
+    return () => { cancelled = true }
+  }, [snapshot?.revision])
+
+  const effectiveHoldings = useMemo(() => {
+    if (!holdings) return null
+    const fundValue = (key: FundAllocationKey): number =>
+      fundDashboard?.categories.find((category) => category.key === key)?.fundMarketValue ?? 0
+    return {
+      ...holdings,
+      csi300: holdings.csi300 + fundValue('csi300'),
+      nasdaqOtc: holdings.nasdaqOtc + fundValue('nasdaq'),
+      sp500: holdings.sp500 + fundValue('sp500'),
+      dividend: holdings.dividend + fundValue('dividend'),
+      cash: holdings.cash + fundValue('cash'),
+      tech: holdings.tech + fundValue('tech'),
+      bond: holdings.bond + fundValue('bond'),
+      gold: holdings.gold + fundValue('gold')
+    }
+  }, [holdings, fundDashboard])
+  const holdingTotal = effectiveHoldings
+    ? Object.values(effectiveHoldings).reduce((sum, value) => sum + (Number.isFinite(value) ? value : 0), 0)
     : 0
 
   let executionHoldings = emptyExecution()
@@ -52,8 +79,8 @@ export default function TodayPage({ snapshot, quotes, quotesError }: {
   let overweight: Record<ExecutionAssetKey, boolean> = { ...pauses }
   let hasHoldings = false
 
-  if (payload && holdings) {
-    executionHoldings = toExecutionHoldings(payload)
+  if (payload && effectiveHoldings) {
+    executionHoldings = toExecutionHoldings(effectiveHoldings)
     hasHoldings = Object.values(executionHoldings).some((v) => v > 0)
     const month = currentMonth()
     for (const record of payload.performanceRecords) {
@@ -102,7 +129,7 @@ export default function TodayPage({ snapshot, quotes, quotesError }: {
         </div>
         <div className="metric-card">
           <span>纳指100（场内+场外）</span>
-          <strong>{snapshot ? money((holdings?.nasdaq ?? 0) + (holdings?.nasdaqOtc ?? 0)) : '—'}</strong>
+          <strong>{snapshot && effectiveHoldings ? money((effectiveHoldings.nasdaq ?? 0) + (effectiveHoldings.nasdaqOtc ?? 0)) : '—'}</strong>
           <small>目标 45%</small>
         </div>
         <div className="metric-card">

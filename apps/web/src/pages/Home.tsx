@@ -10,7 +10,7 @@ import { calculateAssetPerformance, calculatePerformance, type AssetPerformanceB
 import { applyRegistrationEntryCorrection, applyRegistrationEntryCorrectionToEntries, calculateNextHoldings, calculateRegistrationTotals, EMPTY_ASSET_BREAKDOWN, mergeRegistrationRecord, reviseRegistrationEntry, subtractAssetBreakdowns, sumAssetBreakdown, type RegistrationEntry } from "@trader/shared/registration";
 import { calculateMonthlyBaseContributions, subtractMonthlyNetFlows, valuationMultiplier } from "@trader/shared/strategy";
 import QuantPaperPanel from "@/components/QuantPaperPanel";
-import FundLedgerPanel from "@/components/FundLedgerPanel";
+import FundAllocationPanel from "@/components/FundAllocationPanel";
 
 const moneyFormatter = new Intl.NumberFormat("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const money = (value: number) => `¥${moneyFormatter.format(value)}`;
@@ -78,7 +78,7 @@ function exchangeTimestamp(day: string, time: string, timeZone: string) {
   return wallClock - offsetAt(initial);
 }
 
-type Tab = "today" | "assistant" | "allocation" | "fund" | "performance" | "chart" | "paper" | "method";
+type Tab = "today" | "assistant" | "allocation" | "performance" | "chart" | "paper" | "method";
 type AssetKey = "csi300" | "nasdaq" | "sp500" | "dividend" | "tech" | "bond" | "gold";
 type TrendAsset = "csi300" | "nasdaq" | "sp500" | "dividend" | "vix" | "vxn";
 type HoldingKey = PerformanceAssetKey;
@@ -340,6 +340,11 @@ export default function Home() {
   const assistantRefresh = trpc.tradingAssistant.refresh.useMutation({
     onSuccess: (payload) => utils.tradingAssistant.snapshot.setData({ force: false }, payload),
   });
+  const fundDashboardQuery = trpc.fund.dashboard.useQuery(undefined, {
+    enabled: isAuthenticated,
+    refetchInterval: isAuthenticated ? 60_000 : false,
+    retry: 1,
+  });
 
   useEffect(() => { localStorage.setItem("multi-asset-holdings", JSON.stringify(holdings)); }, [holdings]);
   useEffect(() => { localStorage.setItem("multi-asset-surplus", String(surplus)); }, [surplus]);
@@ -351,7 +356,23 @@ export default function Home() {
   const selected = funds.find((fund) => fund.code === selectedCode) ?? funds[0];
   const premium = premiumOverride === null ? selected?.premium ?? 0 : Number(premiumOverride) || 0;
   const drawdown = data?.index.drawdown ?? 0;
-  const portfolioTotal = HOLDING_ACCOUNTS.reduce((sum, asset) => sum + holdings[asset.key], 0);
+  const fundCategoryValues = useMemo<Record<string, number>>(
+    () => Object.fromEntries((fundDashboardQuery.data?.categories ?? []).map((category) => [category.key, category.fundMarketValue])),
+    [fundDashboardQuery.data],
+  );
+  const effectiveHoldings = useMemo<Holdings>(() => ({
+    ...holdings,
+    csi300: holdings.csi300 + (fundCategoryValues.csi300 ?? 0),
+    nasdaqOtc: holdings.nasdaqOtc + (fundCategoryValues.nasdaq ?? 0),
+    sp500: holdings.sp500 + (fundCategoryValues.sp500 ?? 0),
+    dividend: holdings.dividend + (fundCategoryValues.dividend ?? 0),
+    cash: holdings.cash + (fundCategoryValues.cash ?? 0),
+    tech: holdings.tech + (fundCategoryValues.tech ?? 0),
+    bond: holdings.bond + (fundCategoryValues.bond ?? 0),
+    gold: holdings.gold + (fundCategoryValues.gold ?? 0),
+  }), [holdings, fundCategoryValues]);
+  const legacyPortfolioTotal = HOLDING_ACCOUNTS.reduce((sum, asset) => sum + holdings[asset.key], 0);
+  const portfolioTotal = HOLDING_ACCOUNTS.reduce((sum, asset) => sum + effectiveHoldings[asset.key], 0);
   const hasHoldings = portfolioTotal > 0;
   const performance = useMemo(() => calculatePerformance(performanceRecords, RETURN_TARGET / 100), [performanceRecords]);
   const performanceChartPoints = performance.points.filter((point) => point.profit !== null).slice(-60);
@@ -530,9 +551,9 @@ export default function Home() {
     : trendTick(value);
 
   const overweightPauses = useMemo(() => Object.fromEntries(ALLOCATION.map((asset) => {
-    const currentWeight = hasHoldings ? assetHolding(holdings, asset.key) / portfolioTotal * 100 : 0;
+    const currentWeight = hasHoldings ? assetHolding(effectiveHoldings, asset.key) / portfolioTotal * 100 : 0;
     return [asset.key, hasHoldings && currentWeight - asset.target > 5];
-  })) as RiskPauses, [hasHoldings, holdings, portfolioTotal]);
+  })) as RiskPauses, [effectiveHoldings, hasHoldings, portfolioTotal]);
 
   const monthNetFlows = useMemo(() => {
     const result: AllocationValues = { ...EMPTY_ALLOCATION };
@@ -551,11 +572,11 @@ export default function Home() {
 
   const monthlyBaseContributions = useMemo(() => calculateMonthlyBaseContributions(
     ALLOCATION,
-    Object.fromEntries(ALLOCATION.map((asset) => [asset.key, assetHolding(holdings, asset.key)])) as AllocationValues,
+    Object.fromEntries(ALLOCATION.map((asset) => [asset.key, assetHolding(effectiveHoldings, asset.key)])) as AllocationValues,
     monthNetFlows,
     surplus,
     overweightPauses,
-  ), [holdings, monthNetFlows, overweightPauses, surplus]);
+  ), [effectiveHoldings, monthNetFlows, overweightPauses, surplus]);
   const contributions = subtractMonthlyNetFlows(monthlyBaseContributions, monthNetFlows);
 
   const nasdaqMultiplier = premium > 5 ? 0 : premium > 2 ? 0.5 : drawdown >= 30 ? 1.5 : drawdown >= 20 ? 1.25 : 1;
@@ -601,7 +622,7 @@ export default function Home() {
     ? assistantData.ai.assetViews.find((view) => view.key === selectedAssistantAsset?.key)
     : undefined;
   const selectedAssistantWeight = selectedAssistantAsset && hasHoldings
-    ? assetHolding(holdings, selectedAssistantAsset.key) / portfolioTotal * 100
+    ? assetHolding(effectiveHoldings, selectedAssistantAsset.key) / portfolioTotal * 100
     : null;
   const selectedAssistantTarget = ALLOCATION.find((asset) => asset.key === selectedAssistantAsset?.key)?.target ?? 0;
   const syncLabel = !isAuthenticated ? "登录同步" : authLoading || syncStatus === "loading" ? "连接云端" : syncStatus === "saving" ? "同步中" : syncStatus === "error" ? "同步重试" : syncStatus === "conflict" ? "版本冲突" : "云端已同步";
@@ -647,7 +668,7 @@ export default function Home() {
   const existingDraftRecord = !editingRecord && !editingEntry
     ? performanceRecords.find((record) => record.date === recordDraft.date)
     : undefined;
-  const registrationBaseTotal = existingDraftRecord?.totalValue ?? portfolioTotal;
+  const registrationBaseTotal = existingDraftRecord?.totalValue ?? legacyPortfolioTotal;
   const registrationTotals = editingEntry
     ? {
         totalValue: (editingEntryRecord?.totalValue ?? editingEntry.totalValue) + sumAssetBreakdown(entryFlowDeltas) + sumAssetBreakdown(entryEarningsDeltas),
@@ -824,13 +845,12 @@ export default function Home() {
 
       <main className="dashboard-grid">
         <section className="center-stage">
-          <div className="stage-heading"><h1>{{ today: "今日执行", assistant: "AI交易助手", allocation: "资产配置", fund: "基金定投", performance: "收益跟踪", chart: "走势看盘", paper: "量化模拟盘", method: "设置与说明" }[tab]}</h1>{tab === "paper" ? <div className="paper-mode-badge"><FlaskConical size={16} /><span>每模型每日475元虚拟投入 · 与真实定投隔离</span></div> : tab === "fund" ? <div className="paper-mode-badge"><span>按 6 位基金代码识别 · 自动净值与到期买入</span></div> : <div className="portfolio-summary"><button className="portfolio-total" onClick={openHoldings}><span>持仓市值</span><strong>{hasHoldings ? money(portfolioTotal) : "未登记"}</strong></button><div><span>累计收益</span><strong className={performance.cumulativeProfit >= 0 ? "positive" : "negative"}>{performance.points.length ? signedMoney(performance.cumulativeProfit) : "—"}</strong></div></div>}</div>
+          <div className="stage-heading"><h1>{{ today: "今日执行", assistant: "AI交易助手", allocation: "资产配置", performance: "收益跟踪", chart: "走势看盘", paper: "量化模拟盘", method: "设置与说明" }[tab]}</h1>{tab === "paper" ? <div className="paper-mode-badge"><FlaskConical size={16} /><span>每模型每日475元虚拟投入 · 与真实定投隔离</span></div> : <div className="portfolio-summary"><button className="portfolio-total" onClick={openHoldings}><span>持仓市值</span><strong>{hasHoldings ? money(portfolioTotal) : "未登记"}</strong></button><div><span>累计收益</span><strong className={performance.cumulativeProfit >= 0 ? "positive" : "negative"}>{performance.points.length ? signedMoney(performance.cumulativeProfit) : "—"}</strong></div></div>}</div>
 
           <div className="stage-tabs" role="tablist" aria-label="看板视图">
             <button role="tab" aria-selected={tab === "today"} className={tab === "today" ? "active" : ""} onClick={() => setTab("today")}>今日执行</button>
             <button role="tab" aria-selected={tab === "assistant"} className={tab === "assistant" ? "active" : ""} onClick={() => setTab("assistant")}>AI助手</button>
             <button role="tab" aria-selected={tab === "allocation"} className={tab === "allocation" ? "active" : ""} onClick={() => setTab("allocation")}>资产配置</button>
-            <button role="tab" aria-selected={tab === "fund"} className={tab === "fund" ? "active" : ""} onClick={() => setTab("fund")}>基金定投</button>
             <button role="tab" aria-selected={tab === "performance"} className={tab === "performance" ? "active" : ""} onClick={() => setTab("performance")}>收益跟踪</button>
             <button role="tab" aria-selected={tab === "chart"} className={tab === "chart" ? "active" : ""} onClick={() => setTab("chart")}>走势看盘</button>
             <button role="tab" aria-selected={tab === "paper"} className={tab === "paper" ? "active" : ""} onClick={() => setTab("paper")}>模拟盘</button>
@@ -855,7 +875,7 @@ export default function Home() {
                   <span className="today-amount-label">拟投入</span>
                   <strong>{data ? money(actualContributions[asset.key]) : "—"}</strong>
                   <span className="today-quote-primary">当日 <b className={quoteDirection}>{quote ? percent(quote.changePercent) : "—"}</b></span>
-                  <small className="today-current-holding">市值 {hasHoldings ? money(assetHolding(holdings, asset.key)) : "未登记"}</small>
+                  <small className="today-current-holding">市值 {hasHoldings ? money(assetHolding(effectiveHoldings, asset.key)) : "未登记"}</small>
                 </summary>
                 <div className="today-asset-detail">
                   <small
@@ -943,23 +963,24 @@ export default function Home() {
             <div className="panel-heading"><div><strong>目标配置与当前偏离</strong><span>{hasHoldings ? "按录入市值计算" : "当前展示目标模型"}</span></div><button className="text-button" onClick={openHoldings}>{hasHoldings ? "登记变动" : "统一登记"}</button></div>
             <div className="allocation-head"><span>资产／当前市值</span><span>实际／目标</span><span>偏离</span><span>本期基础分配</span></div>
             {ALLOCATION.map((asset) => {
-              const currentWeight = hasHoldings ? assetHolding(holdings, asset.key) / portfolioTotal * 100 : 0;
+              const currentWeight = hasHoldings ? assetHolding(effectiveHoldings, asset.key) / portfolioTotal * 100 : 0;
               const drift = currentWeight - asset.target;
               const displayWeight = hasHoldings ? currentWeight : asset.target;
               return <div className="allocation-row" key={asset.key}>
-                <div className="allocation-name"><span className="series-dot" style={{ background: asset.series }} /><div><strong>{asset.name}</strong><span className="allocation-current-value">{hasHoldings ? money(assetHolding(holdings, asset.key)) : "未登记"}</span><span>{asset.role}</span></div></div>
+                <div className="allocation-name"><span className="series-dot" style={{ background: asset.series }} /><div><strong>{asset.name}</strong><span className="allocation-current-value">{hasHoldings ? money(assetHolding(effectiveHoldings, asset.key)) : "未登记"}</span><span>{asset.role}</span></div></div>
                 <div className="allocation-weight"><div><strong>{displayWeight.toFixed(1)}%</strong><span>目标 {asset.target}%</span></div><div className="weight-track"><span style={{ width: `${Math.min(100, displayWeight)}%`, background: asset.series }} /></div></div>
                 <div className={`drift ${hasHoldings && drift < -5 ? "positive" : hasHoldings && drift > 5 ? "negative" : ""}`}>{hasHoldings ? `${drift >= 0 ? "+" : ""}${drift.toFixed(1)} pct` : "—"}<small>{!hasHoldings ? "目标模型" : drift < -5 ? "优先补足" : drift > 5 ? "暂停新增" : "维持"}</small></div>
                 <strong className="contribution-value">{money(contributions[asset.key])}</strong>
               </div>;
             })}
             <div className="allocation-row cash-allocation-row">
-              <div className="allocation-name"><span className="series-dot" style={{ background: "var(--series-8)" }} /><div><strong>现金</strong><span className="allocation-current-value">{money(holdings.cash)}</span><span>仅登记和统计 · 不设目标比例</span></div></div>
-              <div className="allocation-weight"><div><strong>{`${(portfolioTotal > 0 ? holdings.cash / portfolioTotal * 100 : 0).toFixed(1)}%`}</strong><span>无目标</span></div><span>计入总市值与收益跟踪</span></div>
+              <div className="allocation-name"><span className="series-dot" style={{ background: "var(--series-8)" }} /><div><strong>现金</strong><span className="allocation-current-value">{money(effectiveHoldings.cash)}</span><span>仅登记和统计 · 不设目标比例</span></div></div>
+              <div className="allocation-weight"><div><strong>{`${(portfolioTotal > 0 ? effectiveHoldings.cash / portfolioTotal * 100 : 0).toFixed(1)}%`}</strong><span>无目标</span></div><span>计入总市值与收益跟踪</span></div>
               <div className="drift">—<small>不参与偏离</small></div>
               <strong className="contribution-value">—</strong>
             </div>
             <div className="allocation-summary"><div><span>本月基础资金</span><strong>{money(surplus)}</strong></div><div><span>预计实际投入</span><strong>{money(actualTotal)}</strong></div><div><span>{extraInvestment > 0 ? "估值／回撤追加" : "本月暂缓保留"}</span><strong className={cashReserved > 0 || extraInvestment > 0 ? "negative" : ""}>{money(extraInvestment > 0 ? extraInvestment : cashReserved)}</strong></div></div>
+            <FundAllocationPanel isAuthenticated={isAuthenticated} />
             <details className="secondary-disclosure allocation-tools">
               <summary><span>本月资金与溢价设置</span><small>可投 {money(surplus)} · 纳指溢价 {premium.toFixed(2)}%</small></summary>
               <div className="settings-grid">
@@ -1155,7 +1176,6 @@ export default function Home() {
           </div>}
 
           {tab === "paper" && <QuantPaperPanel isAuthenticated={isAuthenticated} />}
-          {tab === "fund" && <FundLedgerPanel isAuthenticated={isAuthenticated} />}
 
           
 

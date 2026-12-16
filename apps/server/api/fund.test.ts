@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   calculateFundPerformance,
   computeFundPositions,
+  inferFundAllocationKey,
   inferFundAssetClass,
   listPlanScheduledDates,
   resolvePlanExecutions,
@@ -17,6 +18,17 @@ describe("基金分类识别", () => {
     expect(inferFundAssetClass("易方达黄金ETF联接A", "商品（不含QDII）")).toBe("gold");
     expect(inferFundAssetClass("易方达天天理财货币A", "货币型-普通货币")).toBe("cash");
     expect(inferFundAssetClass("恒生科技ETF", "指数型-海外股票")).toBe("hk_equity");
+  });
+
+  it("归入现有资产配置分类", () => {
+    expect(inferFundAllocationKey("华安纳斯达克100ETF联接(QDII)A", "us_equity_broad")).toBe("nasdaq");
+    expect(inferFundAllocationKey("沪深300ETF华泰柏瑞", "cn_equity_broad")).toBe("csi300");
+    expect(inferFundAllocationKey("标普500ETF", "us_equity_broad")).toBe("sp500");
+    expect(inferFundAllocationKey("南方标普红利低波50ETF", "cn_equity_sector")).toBe("dividend");
+    expect(inferFundAllocationKey("易方达黄金ETF联接A", "gold")).toBe("gold");
+    expect(inferFundAllocationKey("易方达中债7-10年期国开行债券指数", "bond_cn")).toBe("bond");
+    expect(inferFundAllocationKey("易方达天天理财货币A", "cash")).toBe("cash");
+    expect(inferFundAllocationKey("某科技主题混合", "cn_equity_sector")).toBe("tech");
   });
 });
 

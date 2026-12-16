@@ -1,5 +1,6 @@
 import { calculatePerformance, type PerformanceSummary } from "./performance";
 import type {
+  FundAllocationKey,
   FundAssetClass,
   FundPerformancePoint,
   FundPerformanceSummary,
@@ -29,6 +30,7 @@ export type FundPositionInput = {
   code: string;
   name: string;
   assetClass: FundAssetClass;
+  allocationKey?: FundAllocationKey;
   category: string;
   company?: string | null;
 };
@@ -83,6 +85,41 @@ export function inferFundAssetClass(name: string, category: string): FundAssetCl
   if (/另类|REITs|reits|量化对冲/.test(text)) return "alternative";
   if (/指数型|股票|偏股|混合型|ETF|LOF/.test(text)) return "cn_equity_sector";
   return "other";
+}
+
+/** 把基金归入网站现有的资产配置分类（七类目标资产 + 现金）。 */
+export function inferFundAllocationKey(name: string, assetClass: FundAssetClass): FundAllocationKey {
+  const text = name;
+  if (/沪深300|300ETF|300指数/.test(text)) return "csi300";
+  if (/标普500|S&P\s*500|SP500|标普指数/i.test(text)) return "sp500";
+  if (/纳斯达克|纳指|NASDAQ/i.test(text)) return "nasdaq";
+  if (/红利|低波|股息/.test(text)) return "dividend";
+  if (/黄金|Gold/i.test(text)) return "gold";
+  if (/债券|纯债|短债|中短债|长债|利率债|信用债|可转债|固收/.test(text)) return "bond";
+  if (/货币|现金管理|理财/.test(text)) return "cash";
+  switch (assetClass) {
+    case "bond_cn":
+    case "bond_us":
+      return "bond";
+    case "gold":
+    case "commodity":
+      return "gold";
+    case "cash":
+      return "cash";
+    case "us_equity_broad":
+      return "nasdaq";
+    case "hk_equity":
+    case "us_equity_sector":
+    case "global_equity":
+    case "cn_equity_sector":
+    case "alternative":
+    case "other":
+      return "tech";
+    case "cn_equity_broad":
+      return "tech";
+    default:
+      return "tech";
+  }
 }
 
 /** 生成某计划在某段时间内的“应执行日期”（日历日，不含顺延）。 */
@@ -249,6 +286,7 @@ export function computeFundPositions(
     const latestNav = latest?.nav ?? 0;
     const navDate = latest?.date ?? "";
     const assetClass = fund?.assetClass ?? "other";
+    const allocationKey = fund?.allocationKey ?? inferFundAllocationKey(fund?.name ?? code, assetClass);
     const marketValue = item.shares * latestNav;
     const holdingPnl = marketValue - item.costBasis;
     const totalPnl = marketValue + item.sellProceeds - item.totalBuyCost;
@@ -257,6 +295,7 @@ export function computeFundPositions(
       name: fund?.name ?? code,
       assetClass,
       assetClassLabel: FUND_ASSET_CLASS_LABELS[assetClass],
+      allocationKey,
       category: fund?.category ?? "",
       company: fund?.company ?? null,
       shares: item.shares,

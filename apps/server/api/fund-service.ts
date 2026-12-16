@@ -1,7 +1,11 @@
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import {
+  FUND_ALLOCATION_KEYS,
+  FUND_ALLOCATION_META,
   FUND_ASSET_CLASS_LABELS,
+  type FundAllocationKey,
   type FundAssetClass,
+  type FundCategorySummary,
   type FundDashboard,
   type FundInfo,
   type FundManualTransactionInput,
@@ -10,12 +14,15 @@ import {
   type FundPlan,
   type FundPlanInput,
   type FundPlanView,
+  type FundPosition,
   type FundTransaction,
   type FundTransactionKind,
 } from "@trader/shared/contracts/fund";
+import { portfolioPayloadSchema, type PortfolioPayload } from "@trader/shared/contracts/portfolio";
 import {
   calculateFundPerformance,
   computeFundPositions,
+  inferFundAllocationKey,
   indexNav,
   nextPlanDate,
   resolvePlanExecutions,
@@ -23,8 +30,9 @@ import {
   type FundPositionInput,
   type FundTransactionLike,
 } from "@trader/shared/fund";
-import { fundNavHistory, fundPlans, fundTransactions, funds, type FundPlanRow, type FundRow, type FundTransactionRow } from "../db/schema";
+import { fundNavHistory, fundPlans, fundTransactions, funds, portfolioStates, type FundPlanRow, type FundRow, type FundTransactionRow } from "../db/schema";
 import { getDb } from "./queries/connection";
+import { findPortfolioByUser } from "./queries/portfolio";
 import { fetchFundProfile, fetchFullNavHistory, fetchRecentNav, type FundProfile, type FundNavSourcePoint } from "./fund-source";
 import { log } from "./lib/logger";
 
@@ -37,11 +45,18 @@ function iso(value: Date | string | null | undefined): string | null {
   return value instanceof Date ? value.toISOString() : value;
 }
 
+function normalizeAllocationKey(value: string | null | undefined, name: string, assetClass: FundAssetClass): FundAllocationKey {
+  if (value && (FUND_ALLOCATION_KEYS as readonly string[]).includes(value)) return value as FundAllocationKey;
+  return inferFundAllocationKey(name, assetClass);
+}
+
 function fundRowToInfo(row: FundRow): FundInfo {
+  const assetClass = row.assetClass as FundAssetClass;
   return {
     code: row.code,
     name: row.name,
-    assetClass: row.assetClass as FundAssetClass,
+    assetClass,
+    allocationKey: normalizeAllocationKey(row.allocationKey, row.name, assetClass),
     category: row.category,
     company: row.company,
     latestNav: row.latestNav ?? null,
@@ -97,11 +112,13 @@ function navPointsFromRows(rows: { date: string; nav: number }[]): FundNavPoint[
 async function upsertFundProfile(profile: FundProfile): Promise<FundRow> {
   const db = getDb();
   const [existing] = await db.select().from(funds).where(eq(funds.code, profile.code)).limit(1);
+  const inferredAllocation = inferFundAllocationKey(profile.name, profile.assetClass);
   if (existing) {
     await db.update(funds).set({
       name: profile.name,
       category: profile.category,
       company: profile.company,
+      allocationKey: normalizeAllocationKey(existing.allocationKey, profile.name, profile.assetClass) ?? inferredAllocation,
       latestNav: profile.latestNav ?? existing.latestNav,
       navDate: profile.navDate ?? existing.navDate,
     }).where(eq(funds.code, profile.code));
@@ -110,6 +127,7 @@ async function upsertFundProfile(profile: FundProfile): Promise<FundRow> {
       code: profile.code,
       name: profile.name,
       assetClass: profile.assetClass,
+      allocationKey: inferredAllocation,
       category: profile.category,
       company: profile.company,
       latestNav: profile.latestNav,
@@ -222,6 +240,57 @@ function transactionLikes(rows: FundTransactionRow[]): FundTransactionLike[] {
   }));
 }
 
+function zeroFundPosition(fund: FundInfo, navPoint: FundNavPoint | undefined): FundPosition {
+  const latestNav = navPoint?.nav ?? fund.latestNav ?? 0;
+  const navDate = navPoint?.date ?? fund.navDate ?? "";
+  return {
+    code: fund.code,
+    name: fund.name,
+    assetClass: fund.assetClass,
+    assetClassLabel: FUND_ASSET_CLASS_LABELS[fund.assetClass],
+    allocationKey: fund.allocationKey,
+    category: fund.category,
+    company: fund.company ?? null,
+    shares: 0,
+    costBasis: 0,
+    avgCost: 0,
+    latestNav,
+    navDate,
+    marketValue: 0,
+    holdingPnl: 0,
+    holdingReturn: 0,
+    realizedPnl: 0,
+    totalPnl: 0,
+    totalReturn: 0,
+    totalBuyCost: 0,
+    weight: 0,
+  };
+}
+
+function legacyValueForCategory(holdings: PortfolioPayload["holdings"], key: FundAllocationKey): number {
+  if (key === "nasdaq") return (holdings.nasdaq ?? 0) + (holdings.nasdaqOtc ?? 0);
+  return holdings[key] ?? 0;
+}
+
+function subtractFromLegacyCategory(holdings: PortfolioPayload["holdings"], key: FundAllocationKey, amount: number): PortfolioPayload["holdings"] {
+  const next = { ...holdings };
+  let remaining = amount;
+  const take = (field: "nasdaq" | "nasdaqOtc" | "csi300" | "sp500" | "dividend" | "tech" | "bond" | "gold" | "cash"): void => {
+    const available = next[field] ?? 0;
+    const used = Math.min(available, remaining);
+    next[field] = Math.max(0, Math.round((available - used) * 100) / 100);
+    remaining -= used;
+  };
+  if (key === "nasdaq") {
+    take("nasdaq");
+    take("nasdaqOtc");
+  } else {
+    take(key);
+  }
+  if (remaining > 0.005) throw new Error("金额超过该分类的旧版未拆分余额");
+  return next;
+}
+
 async function applyDuePlansForUser(userId: number, today: string): Promise<number> {
   const db = getDb();
   const plans = (await db.select().from(fundPlans).where(eq(fundPlans.userId, userId)))
@@ -330,11 +399,19 @@ export async function getFundDashboard(userId: number): Promise<FundDashboard> {
     code: row.code,
     name: row.name,
     assetClass: row.assetClass as FundAssetClass,
+    allocationKey: normalizeAllocationKey(row.allocationKey, row.name, row.assetClass as FundAssetClass),
     category: row.category,
     company: row.company,
   }));
   const txLikes = transactionLikes(transactionRows);
-  const positions = computeFundPositions(txLikes, fundInputs, navByFund);
+  const computedPositions = computeFundPositions(txLikes, fundInputs, navByFund);
+  const computedCodes = new Set(computedPositions.map((position) => position.code));
+  const positions = [
+    ...computedPositions,
+    ...fundInfos
+      .filter((fund) => !computedCodes.has(fund.code))
+      .map((fund) => zeroFundPosition(fund, navByFund[fund.code]?.at(-1))),
+  ];
   const totalMarketValue = positions.reduce((sum, row) => sum + row.marketValue, 0);
   const totalCostBasis = positions.reduce((sum, row) => sum + row.costBasis, 0);
   const totalHoldingPnl = positions.reduce((sum, row) => sum + row.holdingPnl, 0);
@@ -361,6 +438,34 @@ export async function getFundDashboard(userId: number): Promise<FundDashboard> {
       weight: totalMarketValue > 0 ? item.marketValue / totalMarketValue : 0,
     }))
     .sort((a, b) => b.marketValue - a.marketValue);
+
+  const portfolioSnapshot = await findPortfolioByUser(userId);
+  const legacyHoldings = portfolioSnapshot?.payload.holdings ?? {
+    csi300: 0, nasdaq: 0, nasdaqOtc: 0, sp500: 0, dividend: 0, cash: 0, tech: 0, bond: 0, gold: 0,
+  };
+  const categoriesWithoutWeight: FundCategorySummary[] = FUND_ALLOCATION_KEYS.map((key) => {
+    const categoryFunds = positions.filter((position) => position.allocationKey === key);
+    const fundMarketValue = categoryFunds.reduce((sum, position) => sum + position.marketValue, 0);
+    const legacyValue = legacyValueForCategory(legacyHoldings, key);
+    return {
+      key,
+      label: FUND_ALLOCATION_META[key].label,
+      target: FUND_ALLOCATION_META[key].target,
+      color: FUND_ALLOCATION_META[key].color,
+      legacyValue,
+      fundMarketValue,
+      totalValue: legacyValue + fundMarketValue,
+      weight: 0,
+      fundCount: categoryFunds.length,
+      profit: categoryFunds.reduce((sum, position) => sum + position.totalPnl, 0),
+      funds: categoryFunds,
+    };
+  });
+  const combinedValue = categoriesWithoutWeight.reduce((sum, category) => sum + category.totalValue, 0);
+  const categories = categoriesWithoutWeight.map((category) => ({
+    ...category,
+    weight: combinedValue > 0 ? category.totalValue / combinedValue : 0,
+  }));
 
   const performance = calculateFundPerformance(txLikes, navByFund);
   const fundInfoMap = new Map(fundInfos.map((fund) => [fund.code, fund]));
@@ -407,6 +512,8 @@ export async function getFundDashboard(userId: number): Promise<FundDashboard> {
       totalBuyCost,
     },
     assetClasses,
+    categories,
+    combinedValue,
     performance: { points: performancePoints, summary },
     navUpdatedAt: updatedAt,
   };
@@ -538,6 +645,74 @@ export async function deleteManualFundTransaction(userId: number, id: number): P
   if (!row) throw new Error("交易记录不存在");
   if (row.source === "plan") throw new Error("定投计划自动生成的记录不能单独删除，可停用计划");
   await db.delete(fundTransactions).where(eq(fundTransactions.id, id));
+}
+
+export async function setFundAllocation(code: string, allocationKey: FundAllocationKey): Promise<void> {
+  await ensureFund(code);
+  await getDb().update(funds).set({ allocationKey }).where(eq(funds.code, code));
+}
+
+/**
+ * 把旧版某个分类下尚未拆分到基金的金额转入一只基金账本。
+ * 同时减少旧版分类桶里的余额，并增加基金买入记录，分类合计保持不变。
+ */
+export async function importLegacyCategory(
+  userId: number,
+  categoryKey: FundAllocationKey,
+  code: string,
+  amountInput: number,
+): Promise<{ ok: true; date: string; nav: number; shares: number; revision: number }> {
+  await ensureFund(code);
+  await syncFundNav(code);
+  const [latestNavRow] = await getDb().select({ date: fundNavHistory.date, nav: fundNavHistory.nav })
+    .from(fundNavHistory).where(eq(fundNavHistory.fundCode, code))
+    .orderBy(desc(fundNavHistory.date)).limit(1);
+  if (!latestNavRow) throw new Error("该基金没有可用净值，暂时无法转入");
+  const amount = Math.round(amountInput * 100) / 100;
+  if (!Number.isFinite(amount) || amount <= 0) throw new Error("转入金额必须大于 0");
+
+  const db = getDb();
+  const now = new Date();
+  return db.transaction(async (tx) => {
+    const [row] = await tx.select().from(portfolioStates)
+      .where(eq(portfolioStates.userId, userId)).limit(1).for("update");
+    if (!row) throw new Error("没有找到旧版登记记录，无法转入");
+    const payload = portfolioPayloadSchema.parse(JSON.parse(row.payload));
+    const available = legacyValueForCategory(payload.holdings, categoryKey);
+    if (amount > available + 0.005) {
+      throw new Error(`${FUND_ALLOCATION_META[categoryKey].label}旧版未拆分金额不足（剩余 ${available.toFixed(2)}）`);
+    }
+    const holdings = subtractFromLegacyCategory(payload.holdings, categoryKey, amount);
+    const nextPayload = { ...payload, holdings };
+    const revision = row.revision + 1;
+    const updated = await tx.update(portfolioStates).set({
+      payload: JSON.stringify(nextPayload),
+      revision,
+      updatedAt: now,
+    }).where(and(eq(portfolioStates.userId, userId), eq(portfolioStates.revision, row.revision)));
+    if ((updated as unknown as [{ affectedRows?: number }])[0]?.affectedRows !== 1) {
+      throw new Error("云端版本已变化，请刷新后重试");
+    }
+    await tx.update(funds).set({ allocationKey: categoryKey }).where(eq(funds.code, code));
+    const shares = amount / latestNavRow.nav;
+    await tx.insert(fundTransactions).values({
+      userId,
+      fundCode: code,
+      planId: null,
+      scheduledDate: null,
+      date: latestNavRow.date,
+      kind: "buy",
+      amount,
+      shares,
+      nav: latestNavRow.nav,
+      fee: 0,
+      platform: null,
+      note: `旧版${FUND_ALLOCATION_META[categoryKey].label}汇总转入`,
+      source: "manual",
+      createdAt: now,
+    });
+    return { ok: true as const, date: latestNavRow.date, nav: latestNavRow.nav, shares, revision };
+  });
 }
 
 export async function refreshAllFundData(): Promise<void> {

@@ -6,6 +6,7 @@ CREATE TABLE IF NOT EXISTS `funds` (
   `code` varchar(16) NOT NULL,
   `name` varchar(120) NOT NULL,
   `asset_class` varchar(40) NOT NULL DEFAULT 'other',
+  `allocation_key` varchar(16) DEFAULT NULL,
   `category` varchar(80) NOT NULL DEFAULT '',
   `company` varchar(120) DEFAULT NULL,
   `currency` varchar(8) NOT NULL DEFAULT 'CNY',
