@@ -97,7 +97,7 @@ export function FundFlowDrawer({ open, mode, fund, plan, initialCategory, onClos
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [planForm, setPlanForm] = useState<PlanFields>(emptyPlan);
   const [manualForm, setManualForm] = useState<ManualFields>(emptyManual);
-  const [openingForm, setOpeningForm] = useState<OpeningFields>(emptyOpening);
+  const [openingForms, setOpeningForms] = useState<OpeningFields[]>([emptyOpening()]);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
 
@@ -130,30 +130,42 @@ export function FundFlowDrawer({ open, mode, fund, plan, initialCategory, onClos
       setPlanForm(emptyPlan());
     }
     setManualForm(emptyManual(mode === "manual" ? fund?.navDate ?? todayShanghai() : todayShanghai()));
-    setOpeningForm(emptyOpening());
+    setOpeningForms([emptyOpening()]);
   }, [open, mode, fund, plan, initialCategory]);
 
   const actionToUse: DrawerAction = mode === "addFund" ? action : mode === "manual" ? "manual" : mode === "opening" ? "opening" : "plan";
-  const title = mode === "addFund" ? "添加基金" : mode === "editPlan" ? "编辑定投计划" : mode === "manual" ? "补录交易" : mode === "opening" ? "补记期初持仓" : mode === "plan" ? "新建定投计划" : "添加基金";
+  const title = mode === "addFund" ? "添加基金" : mode === "editPlan" ? "编辑定投计划" : mode === "manual" ? "补录交易" : mode === "opening" ? "添加期初持仓" : mode === "plan" ? "新建定投计划" : "添加基金";
   const subtitle = mode === "addFund"
     ? action === "opening"
-      ? "按持有份额和持仓总成本补记期初持仓；当前市值按最新净值计算。"
+      ? "按平台登记已有持仓，可一次添加多笔；当前市值按最新净值计算。"
       : "选择基金后设置定投计划；识别基金后自动归入现有分类。"
     : mode === "editPlan"
       ? "修改后只影响之后的执行，历史记录和已生成的交易保持不变。"
       : actionToUse === "plan"
         ? "按固定金额和频率到期自动记账；实际扣款仍在基金平台完成。"
         : mode === "opening"
-          ? "按持有份额和持仓总成本补记期初持仓；当前市值按最新净值计算。"
+          ? "按平台登记已有持仓，可一次添加多笔；当前市值按最新净值计算。"
           : "记录已经发生的买入或卖出，按当日或下一交易日公布净值记账。";
 
-  const openingSharesRaw = openingForm.shares.trim();
-  const openingCostRaw = openingForm.costBasis.trim();
-  const openingShares = Number(openingSharesRaw);
-  const openingCostBasis = Number(openingCostRaw);
+  const openingComputed = openingForms.map((row) => {
+    const sharesRaw = row.shares.trim();
+    const costRaw = row.costBasis.trim();
+    const shares = Number(sharesRaw);
+    const costBasis = Number(costRaw);
+    return {
+      sharesRaw,
+      costRaw,
+      shares,
+      costBasis,
+      complete: sharesRaw !== "" && costRaw !== "" && Number.isFinite(shares) && shares > 0 && Number.isFinite(costBasis) && costBasis >= 0,
+    };
+  });
+  const completedOpenings = openingComputed.filter((row) => row.complete);
+  const openingShares = completedOpenings.reduce((sum, row) => sum + row.shares, 0);
+  const openingCostBasis = completedOpenings.reduce((sum, row) => sum + row.costBasis, 0);
   const openingNav = resolved?.latestNav ?? null;
-  const openingMarketValue = openingNav && Number.isFinite(openingShares) && openingShares > 0 ? openingShares * openingNav : null;
-  const openingPnl = openingSharesRaw && openingCostRaw && openingMarketValue !== null && Number.isFinite(openingCostBasis)
+  const openingMarketValue = openingNav && openingShares > 0 ? openingShares * openingNav : null;
+  const openingPnl = completedOpenings.length > 0 && openingMarketValue !== null
     ? openingMarketValue - openingCostBasis
     : null;
 
@@ -168,6 +180,19 @@ export function FundFlowDrawer({ open, mode, fund, plan, initialCategory, onClos
 
   const closeIfIdle = (): void => {
     if (!busy && !resolving) onClose();
+  };
+
+  const addOpeningRow = (): void => {
+    setOpeningForms((prev) => prev.length >= 20 ? prev : [...prev, emptyOpening()]);
+  };
+
+  const removeOpeningRow = (index: number): void => {
+    setOpeningForms((prev) => prev.length <= 1 ? prev : prev.filter((_, rowIndex) => rowIndex !== index));
+    setFieldErrors({});
+  };
+
+  const updateOpeningRow = (index: number, patch: Partial<OpeningFields>): void => {
+    setOpeningForms((prev) => prev.map((row, rowIndex) => rowIndex === index ? { ...row, ...patch } : row));
   };
 
   const recognize = async (): Promise<FundInfo | null> => {
@@ -205,8 +230,13 @@ export function FundFlowDrawer({ open, mode, fund, plan, initialCategory, onClos
       if (!planForm.startDate) errors.startDate = "请选择开始日期";
       if (planForm.endDate && planForm.startDate && planForm.endDate < planForm.startDate) errors.endDate = "结束日期不能早于开始日期";
     } else if (actionToUse === "opening") {
-      if (!openingSharesRaw || !Number.isFinite(openingShares) || openingShares <= 0) errors.shares = "请输入大于 0 的持有份额";
-      if (!openingCostRaw || !Number.isFinite(openingCostBasis) || openingCostBasis < 0) errors.costBasis = "请填写大于等于 0 的持仓总成本";
+      if (openingForms.length === 0) errors.opening = "请至少添加一笔期初持仓";
+      openingForms.forEach((row, index) => {
+        const shares = Number(row.shares.trim());
+        if (!row.shares.trim() || !Number.isFinite(shares) || shares <= 0) errors[`opening-${index}-shares`] = "请输入大于 0 的持有份额";
+        const cost = Number(row.costBasis.trim());
+        if (!row.costBasis.trim() || !Number.isFinite(cost) || cost < 0) errors[`opening-${index}-costBasis`] = "请填写大于等于 0 的持仓成本";
+      });
     } else {
       const amount = Number(manualForm.amount);
       if (!Number.isFinite(amount) || amount <= 0) errors.amount = manualForm.kind === "buy" ? "请输入大于 0 的买入金额" : "请输入大于 0 的卖出份额";
@@ -255,14 +285,16 @@ export function FundFlowDrawer({ open, mode, fund, plan, initialCategory, onClos
           message = "定投计划已创建";
         }
       } else if (actionToUse === "opening") {
-        await api.createOpeningPosition({
+        await api.createOpeningPositions({
           fundCode: info.code,
-          shares: openingShares,
-          costBasis: openingCostBasis,
-          platform: openingForm.platform.trim() || null,
-          note: openingForm.note.trim() || null,
+          entries: openingForms.map((row) => ({
+            shares: Number(row.shares),
+            costBasis: Number(row.costBasis),
+            platform: row.platform.trim() || null,
+            note: row.note.trim() || null,
+          })),
         });
-        message = "期初持仓已补记";
+        message = openingForms.length > 1 ? `已添加 ${openingForms.length} 笔期初持仓` : "期初持仓已添加";
       } else {
         await api.addTransaction({
           fundCode: info.code,
@@ -291,9 +323,9 @@ export function FundFlowDrawer({ open, mode, fund, plan, initialCategory, onClos
             <div className="action-switch">
               <div className="segmented form-seg" role="group" aria-label="要做的操作">
                 <button type="button" className={action === "plan" ? "active" : ""} aria-pressed={action === "plan"} onClick={() => setAction("plan")}>设置定投计划</button>
-                <button type="button" className={action === "opening" ? "active" : ""} aria-pressed={action === "opening"} onClick={() => setAction("opening")}>补录已有持仓</button>
+                <button type="button" className={action === "opening" ? "active" : ""} aria-pressed={action === "opening"} onClick={() => setAction("opening")}>添加期初持仓</button>
               </div>
-            <p className="field-hint">{action === "plan" ? "到期按公布净值自动记账。" : "按持有份额和持仓总成本补记期初持仓。"}</p>
+            <p className="field-hint">{action === "plan" ? "到期按公布净值自动记账。" : "按平台分别添加已有持仓，可一次记录多笔。"}</p>
             </div>
           )}
 
@@ -442,53 +474,74 @@ export function FundFlowDrawer({ open, mode, fund, plan, initialCategory, onClos
             </section>
           ) : actionToUse === "opening" ? (
             <section className="drawer-section">
-              <div className="section-heading"><h3>期初持仓</h3><span>按份额和成本补记，不按历史买入日期</span></div>
-              <div className="form-grid">
-                <div className="field">
-                  <label htmlFor="drawer-opening-shares">持有份额</label>
-                  <input
-                    id="drawer-opening-shares"
-                    autoFocus={mode === "opening"}
-                    value={openingForm.shares}
-                    inputMode="decimal"
-                    aria-invalid={Boolean(fieldErrors.shares)}
-                    onChange={(event) => { setOpeningForm((prev) => ({ ...prev, shares: event.target.value })); clearFieldError("shares"); }}
-                  />
-                  {fieldErrors.shares ? <div className="field-error" role="alert">{fieldErrors.shares}</div> : <small>按基金平台显示的持有份额填写。</small>}
-                </div>
-                <div className="field">
-                  <label htmlFor="drawer-opening-cost">持仓总成本</label>
-                  <input
-                    id="drawer-opening-cost"
-                    value={openingForm.costBasis}
-                    inputMode="decimal"
-                    aria-invalid={Boolean(fieldErrors.costBasis)}
-                    onChange={(event) => { setOpeningForm((prev) => ({ ...prev, costBasis: event.target.value })); clearFieldError("costBasis"); }}
-                  />
-                  {fieldErrors.costBasis ? <div className="field-error" role="alert">{fieldErrors.costBasis}</div> : <small>填实际投入的总金额，不是每份单价。</small>}
-                </div>
+              <div className="section-heading"><h3>期初持仓</h3><span>按平台分别登记，可添加多笔</span></div>
+              {fieldErrors.opening && <div className="field-error" role="alert">{fieldErrors.opening}</div>}
+              <div className="opening-lots">
+                {openingForms.map((row, index) => {
+                  const sharesError = fieldErrors[`opening-${index}-shares`];
+                  const costError = fieldErrors[`opening-${index}-costBasis`];
+                  return (
+                    <div className="opening-lot" key={index}>
+                      <div className="opening-lot-head">
+                        <strong>第 {index + 1} 笔</strong>
+                        {openingForms.length > 1 && (
+                          <button type="button" className="link-button danger" disabled={busy} onClick={() => removeOpeningRow(index)} aria-label={`移除第 ${index + 1} 笔期初持仓`}>移除</button>
+                        )}
+                      </div>
+                      <div className="form-grid">
+                        <div className="field">
+                          <label htmlFor={`drawer-opening-shares-${index}`}>本笔持有份额</label>
+                          <input
+                            id={`drawer-opening-shares-${index}`}
+                            autoFocus={mode === "opening" && index === 0}
+                            value={row.shares}
+                            inputMode="decimal"
+                            aria-invalid={Boolean(sharesError)}
+                            onChange={(event) => { updateOpeningRow(index, { shares: event.target.value }); clearFieldError(`opening-${index}-shares`); }}
+                          />
+                          {sharesError ? <div className="field-error" role="alert">{sharesError}</div> : <small>按该平台显示的持有份额填写。</small>}
+                        </div>
+                        <div className="field">
+                          <label htmlFor={`drawer-opening-cost-${index}`}>本笔持仓成本</label>
+                          <input
+                            id={`drawer-opening-cost-${index}`}
+                            value={row.costBasis}
+                            inputMode="decimal"
+                            aria-invalid={Boolean(costError)}
+                            onChange={(event) => { updateOpeningRow(index, { costBasis: event.target.value }); clearFieldError(`opening-${index}-costBasis`); }}
+                          />
+                          {costError ? <div className="field-error" role="alert">{costError}</div> : <small>该笔实际投入金额，不是每份单价。</small>}
+                        </div>
+                        <div className="field">
+                          <label htmlFor={`drawer-opening-platform-${index}`}>平台（可选）</label>
+                          <input
+                            id={`drawer-opening-platform-${index}`}
+                            value={row.platform}
+                            placeholder="支付宝 / 天天基金 / 券商"
+                            onChange={(event) => updateOpeningRow(index, { platform: event.target.value })}
+                          />
+                        </div>
+                        <div className="field">
+                          <label htmlFor={`drawer-opening-note-${index}`}>备注（可选）</label>
+                          <input id={`drawer-opening-note-${index}`} value={row.note} onChange={(event) => updateOpeningRow(index, { note: event.target.value })} />
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
+              <button type="button" className="btn opening-add" disabled={busy || openingForms.length >= 20} onClick={addOpeningRow}>
+                + 添加一笔
+              </button>
               {resolved && (
-                <div className="opening-preview">
-                  <div><span>最新净值</span><strong>{resolved.latestNav ? formatNumber(resolved.latestNav, 4) : "—"}</strong><small>{resolved.navDate ?? "—"}</small></div>
-                  <div><span>当前市值</span><strong>{openingMarketValue !== null ? formatMoney(openingMarketValue) : "—"}</strong><small>持有份额 × 最新净值</small></div>
-                  <div><span>补记后浮动盈亏</span><strong className={openingPnl === null ? "" : openingPnl > 0 ? "is-positive" : openingPnl < 0 ? "is-negative" : ""}>{openingPnl === null ? "—" : `${openingPnl > 0 ? "+" : openingPnl < 0 ? "−" : ""}${formatMoney(Math.abs(openingPnl))}`}</strong><small>当前市值 − 总成本</small></div>
+                <div className="opening-preview opening-totals">
+                  <div><span>本次新增份额</span><strong>{completedOpenings.length ? formatNumber(openingShares, 4) : "—"}</strong><small>{completedOpenings.length}/{openingForms.length} 笔已填写</small></div>
+                  <div><span>本次新增成本</span><strong>{completedOpenings.length ? formatMoney(openingCostBasis) : "—"}</strong><small>各笔持仓成本合计</small></div>
+                  <div><span>当前市值</span><strong>{openingMarketValue !== null ? formatMoney(openingMarketValue) : "—"}</strong><small>{resolved.latestNav ? `${formatNumber(resolved.latestNav, 4)} × 合计份额` : "暂无最新净值"}</small></div>
+                  <div><span>浮动盈亏</span><strong className={openingPnl === null ? "" : openingPnl > 0 ? "is-positive" : openingPnl < 0 ? "is-negative" : ""}>{openingPnl === null ? "—" : `${openingPnl > 0 ? "+" : openingPnl < 0 ? "−" : ""}${formatMoney(Math.abs(openingPnl))}`}</strong><small>当前市值 − 合计成本</small></div>
                 </div>
               )}
-              <details className="more-options">
-                <summary>更多选项：平台、备注</summary>
-                <div className="form-grid">
-                  <div className="field">
-                    <label htmlFor="drawer-opening-platform">平台（可选）</label>
-                    <input id="drawer-opening-platform" value={openingForm.platform} onChange={(event) => setOpeningForm((prev) => ({ ...prev, platform: event.target.value }))} />
-                  </div>
-                  <div className="field">
-                    <label htmlFor="drawer-opening-note">备注（可选）</label>
-                    <input id="drawer-opening-note" value={openingForm.note} onChange={(event) => setOpeningForm((prev) => ({ ...prev, note: event.target.value }))} />
-                  </div>
-                </div>
-              </details>
-              <p className="field-hint">当前市值 = 持有份额 × 最新公布净值；后续净值涨跌会带动市值变化，持仓总成本保持不变。</p>
+              <p className="field-hint">已有期初持仓不会被覆盖；每笔会单独显示在交易流水中。当前市值 = 合计持有份额 × 最新公布净值。</p>
             </section>
           ) : (
             <section className="drawer-section">
@@ -553,7 +606,7 @@ export function FundFlowDrawer({ open, mode, fund, plan, initialCategory, onClos
           <div className="drawer-footer-actions">
             <button type="button" className="btn" disabled={busy || resolving} onClick={closeIfIdle}>取消</button>
             <button type="submit" className="btn primary" disabled={busy || resolving}>
-              {busy ? "保存中…" : actionToUse === "opening" ? "补记持仓" : actionToUse === "manual" ? "保存记录" : mode === "editPlan" ? "保存更改" : "创建计划"}
+              {busy ? "保存中…" : actionToUse === "opening" ? (openingForms.length > 1 ? `添加 ${openingForms.length} 笔持仓` : "添加持仓") : actionToUse === "manual" ? "保存记录" : mode === "editPlan" ? "保存更改" : "创建计划"}
             </button>
           </div>
         </footer>

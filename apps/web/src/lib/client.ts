@@ -1,6 +1,6 @@
 import type { TraderApi, SessionUser } from "@trader/shared/api";
 import type {
-  FundAllocationKey, FundInfo, FundManualTransactionInput, FundOpeningPositionInput, FundPlanInput, FundPlanView, FundTransaction,
+  FundAllocationKey, FundInfo, FundManualTransactionInput, FundOpeningPositionInput, FundOpeningPositionsInput, FundPlanInput, FundPlanView, FundTransaction,
 } from "@trader/shared/contracts/fund";
 import type {
   IntradayPayload, MarketHistory, MarketHistoryAsset, MarketIntradayAsset, MarketQuotes,
@@ -89,6 +89,9 @@ export const webApi: TraderApi = {
   },
   async createOpeningPosition(input: FundOpeningPositionInput): Promise<FundTransaction> {
     return trpcMutate("fund.opening.create", input);
+  },
+  async createOpeningPositions(input: FundOpeningPositionsInput): Promise<FundTransaction[]> {
+    return trpcMutate("fund.opening.createMany", input);
   },
   async deleteTransaction(id: number): Promise<void> {
     await trpcMutate("fund.transaction.delete", { id });

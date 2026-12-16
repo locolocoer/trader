@@ -289,4 +289,28 @@ export const fundOpeningPositionInputSchema = z.object({
 
 export type FundOpeningPositionInput = z.infer<typeof fundOpeningPositionInputSchema>;
 
+/**
+ * 同一只基金可以有多笔期初持仓（例如在支付宝、天天基金、券商分别持有）。
+ * 每笔独立记录份额、成本和平台，汇总计算收益时与单笔期初持仓口径一致。
+ */
+const fundOpeningEntryInputSchema = z.object({
+  shares: z.number().finite().positive().max(1_000_000_000).optional(),
+  marketValue: z.number().finite().positive().max(1_000_000_000).optional(),
+  costBasis: z.number().finite().min(0).max(1_000_000_000),
+  platform: z.string().max(60).nullable().optional(),
+  note: z.string().max(120).nullable().optional(),
+}).superRefine((value, ctx) => {
+  if ((value.shares === undefined) === (value.marketValue === undefined)) {
+    ctx.addIssue({ code: "custom", message: "请提供持有份额或持有金额之一", path: ["shares"] });
+  }
+});
+
+export const fundOpeningPositionsInputSchema = z.object({
+  fundCode: fundCodeSchema,
+  entries: z.array(fundOpeningEntryInputSchema).min(1).max(20),
+});
+
+export type FundOpeningEntryInput = z.infer<typeof fundOpeningEntryInputSchema>;
+export type FundOpeningPositionsInput = z.infer<typeof fundOpeningPositionsInputSchema>;
+
 export const fundTransactionDeleteInputSchema = z.object({ id: z.number().int().positive() });

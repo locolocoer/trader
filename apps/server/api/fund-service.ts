@@ -10,6 +10,7 @@ import {
   type FundInfo,
   type FundManualTransactionInput,
   type FundOpeningPositionInput,
+  type FundOpeningPositionsInput,
   type FundPerformancePoint,
   type FundPerformanceSummary,
   type FundPlan,
@@ -714,10 +715,10 @@ export async function addManualFundTransaction(userId: number, input: FundManual
 }
 
 /**
- * 补记已有持仓：用户只知道当前市值和总成本，按最新公布净值折算份额。
- * 记为一条 kind=buy、source=opening 的期初凭证，后续买入/卖出按移动加权平均成本继续计算。
+ * 批量补记期初持仓：每笔按期初份额/成本独立记录，用于同一基金在多个平台购买的情况。
+ * 净值只同步一次，各笔在同一数据库事务中写入；后续买入/卖出按移动加权平均成本继续计算。
  */
-export async function createFundOpeningPosition(userId: number, input: FundOpeningPositionInput): Promise<FundTransaction> {
+export async function createFundOpeningPositions(userId: number, input: FundOpeningPositionsInput): Promise<FundTransaction[]> {
   const db = getDb();
   await ensureFund(input.fundCode);
   await syncFundNav(input.fundCode);
@@ -725,26 +726,51 @@ export async function createFundOpeningPosition(userId: number, input: FundOpeni
     .where(and(eq(fundNavHistory.fundCode, input.fundCode), sql`${fundNavHistory.nav} > 0`))
     .orderBy(desc(fundNavHistory.date)).limit(1);
   if (!navRow) throw new Error("该基金暂无可用净值，无法按持仓金额折算份额");
-  const shares = input.shares !== undefined ? input.shares : (input.marketValue as number) / navRow.nav;
-  const result = await db.insert(fundTransactions).values({
-    userId,
-    fundCode: input.fundCode,
-    planId: null,
-    scheduledDate: null,
-    date: navRow.date,
-    kind: "buy",
-    amount: input.costBasis,
-    shares,
-    nav: navRow.nav,
-    fee: 0,
-    platform: input.platform ?? null,
-    note: input.note ?? null,
-    source: "opening",
+  return db.transaction(async (tx) => {
+    const created: FundTransaction[] = [];
+    for (const entry of input.entries) {
+      const shares = entry.shares !== undefined ? entry.shares : (entry.marketValue as number) / navRow.nav;
+      const result = await tx.insert(fundTransactions).values({
+        userId,
+        fundCode: input.fundCode,
+        planId: null,
+        scheduledDate: null,
+        date: navRow.date,
+        kind: "buy",
+        amount: entry.costBasis,
+        shares,
+        nav: navRow.nav,
+        fee: 0,
+        platform: entry.platform ?? null,
+        note: entry.note ?? null,
+        source: "opening",
+      });
+      const insertId = Number((result as unknown as [{ insertId?: number }])[0]?.insertId ?? 0);
+      const [row] = await tx.select().from(fundTransactions).where(eq(fundTransactions.id, insertId)).limit(1);
+      if (!row) throw new Error("期初持仓保存失败");
+      created.push(transactionRowToTransaction(row));
+    }
+    return created;
   });
-  const insertId = Number((result as unknown as [{ insertId?: number }])[0]?.insertId ?? 0);
-  const [row] = await db.select().from(fundTransactions).where(eq(fundTransactions.id, insertId)).limit(1);
+}
+
+/**
+ * 补记单笔期初持仓：保留旧接口给已发布客户端。
+ */
+export async function createFundOpeningPosition(userId: number, input: FundOpeningPositionInput): Promise<FundTransaction> {
+  const created = await createFundOpeningPositions(userId, {
+    fundCode: input.fundCode,
+    entries: [{
+      shares: input.shares,
+      marketValue: input.marketValue,
+      costBasis: input.costBasis,
+      platform: input.platform,
+      note: input.note,
+    }],
+  });
+  const row = created[0];
   if (!row) throw new Error("期初持仓保存失败");
-  return transactionRowToTransaction(row);
+  return row;
 }
 
 export async function deleteManualFundTransaction(userId: number, id: number): Promise<void> {

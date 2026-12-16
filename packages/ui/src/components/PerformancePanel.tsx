@@ -3,11 +3,13 @@ import type { FundPerformanceSeries } from "@trader/shared/contracts/fund";
 import { LineChart, type ChartSeries } from "./LineChart";
 import { formatPercent, formatSignedMoney, toneClass } from "../format";
 
-export function PerformancePanel({ performance, title, subtitle, totalReturnRate, compact = false }: {
+export function PerformancePanel({ performance, title, subtitle, totalReturnRate, dailyProfit, dailyProfitNote, compact = false }: {
   performance: FundPerformanceSeries;
   title: string;
   subtitle?: string;
   totalReturnRate?: number;
+  dailyProfit?: number | null;
+  dailyProfitNote?: string;
   compact?: boolean;
 }): JSX.Element {
   const [metric, setMetric] = useState<"profit" | "return">("profit");
@@ -45,7 +47,14 @@ export function PerformancePanel({ performance, title, subtitle, totalReturnRate
         </div>
       </div>
 
-      <div className="performance-stats">
+      <div className={`performance-stats ${dailyProfit !== undefined ? "has-daily" : ""}`}>
+        {dailyProfit !== undefined && (
+          <div className="stat-card">
+            <span>当日总收益</span>
+            <strong className={dailyProfit === null ? "" : toneClass(dailyProfit)}>{dailyProfit === null ? "—" : formatSignedMoney(dailyProfit)}</strong>
+            <small>{dailyProfitNote ?? "各基金最新净值日收益合计"}</small>
+          </div>
+        )}
         <div className="stat-card">
           <span>累计收益</span>
           <strong className={toneClass(summary.cumulativeProfit)}>{formatSignedMoney(summary.cumulativeProfit)}</strong>

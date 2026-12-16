@@ -98,6 +98,18 @@ export function PerformancePage(): JSX.Element {
   }
 
   const selectedRow = fundRows.find((row) => row.fund.code === selectedCode) ?? fundRows[0] ?? null;
+  const latestDailyProfits = fundRows
+    .map((row) => row.performance?.points.at(-1) ?? null)
+    .filter((point): point is NonNullable<typeof point> => point !== null && point.dailyProfit !== null);
+  const totalDailyProfit = latestDailyProfits.length
+    ? latestDailyProfits.reduce((sum, point) => sum + (point.dailyProfit ?? 0), 0)
+    : null;
+  const dailyProfitDates = [...new Set(latestDailyProfits.map((point) => point.date))].sort();
+  const dailyProfitNote = dailyProfitDates.length === 1
+    ? `净值日 ${dailyProfitDates[0]}`
+    : dailyProfitDates.length > 1
+      ? "按各基金最新净值日合计"
+      : "暂无可用收益记录";
   const selectFund = (code: string): void => {
     setSelectedCode(code);
     try { window.localStorage.setItem("trader-selected-fund", code); } catch { /* ignore */ }
@@ -113,6 +125,8 @@ export function PerformancePage(): JSX.Element {
         title="总收益曲线"
         subtitle={`全部基金合并 · 截至 ${data.asOf}`}
         totalReturnRate={data.total.totalReturn}
+        dailyProfit={totalDailyProfit}
+        dailyProfitNote={dailyProfitNote}
       />
 
       <div className="performance-layout">

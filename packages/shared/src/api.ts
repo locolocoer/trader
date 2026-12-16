@@ -4,6 +4,7 @@ import type {
   FundInfo,
   FundManualTransactionInput,
   FundOpeningPositionInput,
+  FundOpeningPositionsInput,
   FundPlanInput,
   FundPlanView,
   FundTransaction,
@@ -34,6 +35,7 @@ export interface TraderApi {
   setFundAllocation(code: string, allocationKey: FundAllocationKey): Promise<void>;
   addTransaction(input: FundManualTransactionInput): Promise<FundTransaction>;
   createOpeningPosition(input: FundOpeningPositionInput): Promise<FundTransaction>;
+  createOpeningPositions(input: FundOpeningPositionsInput): Promise<FundTransaction[]>;
   deleteTransaction(id: number): Promise<void>;
   getMarketQuotes(): Promise<MarketQuotes>;
   getMarketHistory(asset: MarketHistoryAsset): Promise<MarketHistory>;

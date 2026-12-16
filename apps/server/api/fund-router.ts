@@ -3,6 +3,7 @@ import {
   fundAllocationInputSchema,
   fundManualTransactionInputSchema,
   fundOpeningPositionInputSchema,
+  fundOpeningPositionsInputSchema,
   fundPlanInputSchema,
   fundResolveInputSchema,
   fundTransactionDeleteInputSchema,
@@ -11,6 +12,7 @@ import { authedQuery, createRouter } from "./middleware";
 import {
   addManualFundTransaction,
   createFundOpeningPosition,
+  createFundOpeningPositions,
   createFundPlan,
   deleteFundPlan,
   deleteManualFundTransaction,
@@ -78,5 +80,8 @@ export const fundRouter = createRouter({
     create: authedQuery
       .input(fundOpeningPositionInputSchema)
       .mutation(({ ctx, input }) => createFundOpeningPosition(ctx.user.id, input)),
+    createMany: authedQuery
+      .input(fundOpeningPositionsInputSchema)
+      .mutation(({ ctx, input }) => createFundOpeningPositions(ctx.user.id, input)),
   }),
 });

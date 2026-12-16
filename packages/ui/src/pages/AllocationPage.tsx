@@ -266,6 +266,10 @@ export function AllocationPage(): JSX.Element {
   const selectedPosition = data.positions.find((position) => position.code === selectedCode) ?? null;
   const selectedPlans = selectedPosition ? data.plans.filter((plan) => plan.fundCode === selectedPosition.code) : [];
   const selectedTransactions = selectedPosition ? data.transactions.filter((tx) => tx.fundCode === selectedPosition.code) : [];
+  const openingTransactions = selectedTransactions.filter((tx) => tx.source === "opening");
+  const openingShares = openingTransactions.reduce((sum, tx) => sum + tx.shares, 0);
+  const openingCost = openingTransactions.reduce((sum, tx) => sum + tx.amount, 0);
+  const openingPlatforms = new Set(openingTransactions.map((tx) => tx.platform?.trim()).filter(Boolean)).size;
   const selectedDailyPoint = selectedPosition ? data.fundPerformance?.[selectedPosition.code]?.points.at(-1) ?? null : null;
   const planCountByCode = new Map<string, number>();
   for (const plan of data.plans) planCountByCode.set(plan.fundCode, (planCountByCode.get(plan.fundCode) ?? 0) + 1);
@@ -559,16 +563,24 @@ export function AllocationPage(): JSX.Element {
               ) : (
                 <div className="detail-tab-panel" role="tabpanel">
                   <div className="tab-toolbar">
-                    <span>手动、期初和定投生成的记录都可以删除或撤销；撤销定投记录后，该期不会再次自动补记。</span>
+                    <span>期初持仓可添加多笔并分别记录平台；手动、期初和定投记录都可以删除或撤销，撤销定投后该期不会再次自动补记。</span>
                     <div className="tab-toolbar-actions">
-                      <button type="button" className="btn" disabled={!selectedFund || busy} onClick={() => { if (selectedFund) setDrawer({ mode: "opening", fundCode: selectedFund.code }); }}>
-                        补记期初持仓
+                      <button type="button" className="btn" disabled={!selectedFund || busy} title="可一次添加多笔，分别记录不同平台" onClick={() => { if (selectedFund) setDrawer({ mode: "opening", fundCode: selectedFund.code }); }}>
+                        添加期初持仓
                       </button>
                       <button type="button" className="btn primary" disabled={!selectedFund || busy} onClick={() => { if (selectedFund) setDrawer({ mode: "manual", fundCode: selectedFund.code }); }}>
                         <PlusIcon /> 补录交易
                       </button>
                     </div>
                   </div>
+                  {openingTransactions.length > 0 && (
+                    <div className="opening-summary">
+                      <div><span>期初持仓</span><strong>{openingTransactions.length} 笔</strong></div>
+                      <div><span>合计份额</span><strong>{formatNumber(openingShares, 4)}</strong></div>
+                      <div><span>合计成本</span><strong>{formatMoney(openingCost)}</strong></div>
+                      {openingPlatforms > 0 && <small>{openingPlatforms} 个平台</small>}
+                    </div>
+                  )}
                   {selectedTransactions.length === 0 ? (
                     <div className="inline-empty"><strong>还没有交易记录</strong><span>首次建仓、补录买入或卖出都可以从这里记录。</span></div>
                   ) : (

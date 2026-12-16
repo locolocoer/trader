@@ -9,7 +9,7 @@ import {
   type FundTransactionLike,
 } from "@trader/shared/fund";
 import { parsePingzhongData } from "./fund-source";
-import { fundOpeningPositionInputSchema } from "@trader/shared/contracts/fund";
+import { fundOpeningPositionInputSchema, fundOpeningPositionsInputSchema } from "@trader/shared/contracts/fund";
 
 describe("基金分类识别", () => {
   it("按名称和天天基金类型细分资产", () => {
@@ -124,6 +124,21 @@ describe("期初持仓", () => {
     expect(position.holdingPnl).toBeCloseTo(1000, 8);
     expect(position.totalReturn).toBeCloseTo(1000 / 9000, 8);
   });
+
+  it("同一基金的多笔期初持仓按份额和成本合计", () => {
+    const funds = [{ code: "510300", name: "沪深300ETF", assetClass: "cn_equity_broad" as const, category: "指数型-股票" }];
+    const opening: FundTransactionLike[] = [
+      { id: 1, fundCode: "510300", date: "2026-12-15", kind: "buy", amount: 9000, shares: 5000, nav: 2, fee: 0, source: "opening" },
+      { id: 2, fundCode: "510300", date: "2026-12-15", kind: "buy", amount: 5000, shares: 2500, nav: 2, fee: 0, source: "opening" },
+    ];
+    const position = computeFundPositions(opening, funds, { "510300": [{ date: "2026-12-15", nav: 2 }] })[0];
+    expect(position.shares).toBeCloseTo(7500, 8);
+    expect(position.costBasis).toBeCloseTo(14000, 8);
+    expect(position.marketValue).toBeCloseTo(15000, 8);
+    expect(position.holdingPnl).toBeCloseTo(1000, 8);
+    expect(position.avgCost).toBeCloseTo(14000 / 7500, 8);
+    expect(position.totalBuyCost).toBeCloseTo(14000, 8);
+  });
 });
 
 describe("期初持仓输入", () => {
@@ -132,6 +147,18 @@ describe("期初持仓输入", () => {
     expect(fundOpeningPositionInputSchema.safeParse({ fundCode: "000001", marketValue: 1000, costBasis: 900 }).success).toBe(true);
     expect(fundOpeningPositionInputSchema.safeParse({ fundCode: "000001", shares: 1000, marketValue: 1000, costBasis: 900 }).success).toBe(false);
     expect(fundOpeningPositionInputSchema.safeParse({ fundCode: "000001", costBasis: 900 }).success).toBe(false);
+  });
+
+  it("支持一次提交多笔且不允许空列表", () => {
+    expect(fundOpeningPositionsInputSchema.safeParse({
+      fundCode: "000001",
+      entries: [
+        { shares: 1000, costBasis: 900, platform: "支付宝" },
+        { shares: 500, costBasis: 400, platform: "天天基金" },
+      ],
+    }).success).toBe(true);
+    expect(fundOpeningPositionsInputSchema.safeParse({ fundCode: "000001", entries: [] }).success).toBe(false);
+    expect(fundOpeningPositionsInputSchema.safeParse({ fundCode: "000001", entries: [{ costBasis: 900 }] }).success).toBe(false);
   });
 });
 
@@ -165,5 +192,19 @@ describe("期初持仓的收益口径", () => {
     expect(result.points.at(-1)?.dailyProfit).toBeCloseTo(50, 8);
     expect(result.summary.cumulativeReturn).toBeCloseTo(0, 8);
     expect(result.summary.cumulativeProfit).toBeCloseTo(100, 8);
+  });
+
+  it("同一基金多笔期初持仓的当日收益与累计收益都按合计口径计算", () => {
+    const openings: FundTransactionLike[] = [
+      { id: 1, fundCode: "510300", date: "2026-12-16", kind: "buy", amount: 900, shares: 500, nav: 2, fee: 0, source: "opening" },
+      { id: 2, fundCode: "510300", date: "2026-12-16", kind: "buy", amount: 500, shares: 300, nav: 2, fee: 0, source: "opening" },
+    ];
+    const navByFund = {
+      "510300": [{ date: "2026-12-15", nav: 1.9 }, { date: "2026-12-16", nav: 2 }],
+    };
+    const result = calculateFundPerformance(openings, navByFund);
+    expect(result.points.at(-1)?.dailyProfit).toBeCloseTo(80, 8);
+    expect(result.summary.cumulativeProfit).toBeCloseTo(200, 8);
+    expect(result.summary.cumulativeReturn).toBeCloseTo(0, 8);
   });
 });
