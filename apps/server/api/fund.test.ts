@@ -4,8 +4,10 @@ import {
   computeFundPositions,
   inferFundAllocationKey,
   inferFundAssetClass,
+  isQdiiFund,
   isUsMarketHoliday,
   listPlanScheduledDates,
+  planBuyIsConfirming,
   planBuyConfirmationDate,
   resolvePlanExecutions,
   resolvePendingPlanDates,
@@ -44,11 +46,53 @@ describe("QDII 定投交易日与确认日", () => {
     expect(isUsMarketHoliday("2028-01-01")).toBe(false);
   });
 
-  it("QDII 定投按 T+2 交易日确认，A 股基金不延迟", () => {
+  it("QDII 定投按 T+2 交易日确认，非 QDII 不走 T+2", () => {
     expect(planBuyConfirmationDate("us_equity_broad", "2026-12-15")).toBe("2026-12-17");
     expect(planBuyConfirmationDate("us_equity_broad", "2026-12-16")).toBe("2026-12-18");
     expect(planBuyConfirmationDate("us_equity_broad", "2026-12-24")).toBe("2026-12-29");
     expect(planBuyConfirmationDate("cn_equity_broad", "2026-12-15")).toBeNull();
+  });
+
+  it("T+1 境内基金在下一净值日前仍按确认中处理", () => {
+    expect(isQdiiFund("南方标普红利低波50ETF联接A", "指数型-股票")).toBe(false);
+    expect(isQdiiFund("博时黄金ETF联接C", "指数型-其他")).toBe(false);
+    expect(isQdiiFund("富国互联科技股票A", "股票型")).toBe(false);
+    expect(isQdiiFund("南方纳斯达克100指数发起(QDII)I", "指数型-海外股票")).toBe(true);
+    expect(planBuyIsConfirming({
+      fundName: "南方标普红利低波50ETF联接A",
+      fundCategory: "指数型-股票",
+      assetClass: "cn_equity_sector",
+      transactionDate: "2026-12-17",
+      navPoints: [{ date: "2026-12-16", nav: 1 }, { date: "2026-12-17", nav: 1.1 }],
+      today: "2026-12-17",
+    })).toBe(true);
+    expect(planBuyIsConfirming({
+      fundName: "南方标普红利低波50ETF联接A",
+      fundCategory: "指数型-股票",
+      assetClass: "cn_equity_sector",
+      transactionDate: "2026-12-17",
+      navPoints: [{ date: "2026-12-18", nav: 1.2 }],
+      today: "2026-12-18",
+    })).toBe(false);
+  });
+
+  it("QDII 仍按交易日 T+2，产品分类不只看资产类别", () => {
+    expect(planBuyIsConfirming({
+      fundName: "南方纳斯达克100指数发起(QDII)I",
+      fundCategory: "指数型-海外股票",
+      assetClass: "us_equity_broad",
+      transactionDate: "2026-12-16",
+      navPoints: [{ date: "2026-12-16", nav: 1 }],
+      today: "2026-12-17",
+    })).toBe(true);
+    expect(planBuyIsConfirming({
+      fundName: "南方纳斯达克100指数发起(QDII)I",
+      fundCategory: "指数型-海外股票",
+      assetClass: "us_equity_broad",
+      transactionDate: "2026-12-15",
+      navPoints: [{ date: "2026-12-16", nav: 1 }],
+      today: "2026-12-17",
+    })).toBe(false);
   });
 });
 

@@ -29,11 +29,10 @@ import {
   computeFundPositions,
   inferFundAllocationKey,
   indexNav,
-  isQdiiAssetClass,
   isUsMarketAssetClass,
   isUsMarketHoliday,
   nextPlanDate,
-  planBuyConfirmationDate,
+  planBuyIsConfirming,
   resolvePlanExecutions,
   resolvePendingPlanDates,
   type FundNavPoint,
@@ -611,6 +610,7 @@ export async function getFundDashboard(userId: number): Promise<FundDashboard> {
   const { navByFund, updatedAt } = await navByFundForCodes(codes);
   const fundInfos = fundRows.map(fundRowToInfo);
   const fundClassByCode = new Map(fundRows.map((row) => [row.code, row.assetClass as FundAssetClass]));
+  const fundByCode = new Map(fundRows.map((row) => [row.code, row]));
   const fundInputs: FundPositionInput[] = fundRows.map((row) => ({
     code: row.code,
     name: row.name,
@@ -624,10 +624,17 @@ export async function getFundDashboard(userId: number): Promise<FundDashboard> {
   let confirmingAmount = 0;
   for (const row of transactionRows) {
     if (row.source !== "plan" || row.kind !== "buy") continue;
-    const assetClass = fundClassByCode.get(row.fundCode);
-    if (!assetClass || !isQdiiAssetClass(assetClass)) continue;
-    const confirmDate = planBuyConfirmationDate(assetClass, row.date);
-    if (confirmDate && confirmDate > today) {
+    const fund = fundByCode.get(row.fundCode);
+    if (!fund) continue;
+    const confirming = planBuyIsConfirming({
+      fundName: fund.name,
+      fundCategory: fund.category,
+      assetClass: fund.assetClass as FundAssetClass,
+      transactionDate: row.date,
+      navPoints: navByFund[row.fundCode],
+      today,
+    });
+    if (confirming) {
       unconfirmedPlanTransactionIds.add(row.id);
       confirmingAmount += row.amount + row.fee;
     }

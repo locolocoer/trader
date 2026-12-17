@@ -99,6 +99,11 @@ export function isQdiiAssetClass(assetClass: FundAssetClass): boolean {
   return QDII_ASSET_CLASSES.includes(assetClass);
 }
 
+/** 份额确认周期按产品判断；QDII 的产品名称或分类会带 QDII/海外标识。 */
+export function isQdiiFund(name: string, category: string): boolean {
+  return /QDII|海外/i.test(`${name} ${category}`);
+}
+
 function addTradingDays(date: string, days: number, isHoliday: (value: string) => boolean): string {
   let ms = parseDate(date);
   let remaining = days;
@@ -110,11 +115,36 @@ function addTradingDays(date: string, days: number, isHoliday: (value: string) =
   return formatDate(ms);
 }
 
-/** QDII 定投的份额确认日（T+2 个交易日）；A 股基金返回 null，表示按现有即时口径处理。 */
-export function planBuyConfirmationDate(assetClass: FundAssetClass, date: string): string | null {
-  if (!isQdiiAssetClass(assetClass)) return null;
+/** QDII 定投的份额确认日（T+2 个交易日）。调用方需先确认基金是 QDII。 */
+export function qdiiPlanBuyConfirmationDate(assetClass: FundAssetClass, date: string): string {
   if (isUsMarketAssetClass(assetClass)) return addTradingDays(date, 2, isUsMarketHoliday);
   return addTradingDays(date, 2, () => false);
+}
+
+/** QDII 定投的份额确认日；非 QDII 返回 null（境内基金为 T+1）。 */
+export function planBuyConfirmationDate(assetClass: FundAssetClass, date: string): string | null {
+  if (!isQdiiAssetClass(assetClass)) return null;
+  return qdiiPlanBuyConfirmationDate(assetClass, date);
+}
+
+/** 境内基金 T+1：出现交易日期之后的下一个净值日后，份额视为确认。 */
+export function planBuyAwaitingNavConfirmation(transactionDate: string, navPoints: FundNavPoint[] | undefined): boolean {
+  return !(navPoints ?? []).some((point) => point.date > transactionDate);
+}
+
+/** 定投买入是否仍在份额确认中：QDII 按 T+2 日历，境内基金按 T+1 下一净值日。 */
+export function planBuyIsConfirming(input: {
+  fundName: string;
+  fundCategory: string;
+  assetClass: FundAssetClass;
+  transactionDate: string;
+  navPoints: FundNavPoint[] | undefined;
+  today: string;
+}): boolean {
+  if (isQdiiFund(input.fundName, input.fundCategory)) {
+    return qdiiPlanBuyConfirmationDate(input.assetClass, input.transactionDate) > input.today;
+  }
+  return planBuyAwaitingNavConfirmation(input.transactionDate, input.navPoints);
 }
 
 /** 按基金名称与天天基金类型粗略归类；用户后续可手动改。 */
