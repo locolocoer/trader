@@ -1,6 +1,6 @@
 {
   "name": "trader",
-  "version": "2.16.1",
+  "version": "2.17.0",
   "private": true,
   "description": "多资产基金/定投投资平台：一个后端、一个 Web 端、一个 Tauri 2 Windows 桌面端（独立前端 + Rust 后端）",
   "workspaces": [
