@@ -8,7 +8,7 @@ use crate::models::{
     CashAccount, FundDashboard, FundInfo, FundPlanView, IndicatorExplanation, IndicatorPoint,
     IntradayPayload, MarketHistory, MarketQuotes, SessionUser,
 };
-use crate::theme::{self, Palette};
+use crate::theme::{self, Palette, RichTextExt};
 use crate::ui_allocation;
 use crate::ui_forms;
 use crate::ui_market;
@@ -62,12 +62,12 @@ impl Page {
         }
     }
 
-    pub fn symbol(self) -> &'static str {
+    pub fn icon(self) -> widgets::NavIcon {
         match self {
-            Self::Allocation => "◔",
-            Self::Performance => "▤",
-            Self::Market => "↗",
-            Self::Settings => "⚙",
+            Self::Allocation => widgets::NavIcon::Allocation,
+            Self::Performance => widgets::NavIcon::Performance,
+            Self::Market => widgets::NavIcon::Market,
+            Self::Settings => widgets::NavIcon::Settings,
         }
     }
 }
@@ -271,6 +271,8 @@ pub struct App {
     pub logout_busy: bool,
     pub logout_confirm: bool,
     pub expanded: HashSet<String>,
+    pub initial_tree_expanded: bool,
+    pub pending_tree_scroll: bool,
     pub search: String,
     pub selected_fund: String,
     pub cash_selected: bool,
@@ -347,6 +349,8 @@ impl App {
             logout_busy: false,
             logout_confirm: false,
             expanded: HashSet::new(),
+            initial_tree_expanded: false,
+            pending_tree_scroll: false,
             search: String::new(),
             selected_fund: config.selected_fund.clone(),
             cash_selected: false,
@@ -569,6 +573,50 @@ impl App {
         std::thread::spawn(move || {
             let result = api.resolve_fund(&code);
             let _ = tx.send(AppMsg::ResolveFund { code, result });
+            ctx.request_repaint();
+        });
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn start_plan_action(
+        &mut self,
+        ctx: &Context,
+        code: String,
+        category: String,
+        current_category: String,
+        editing_id: Option<i64>,
+        path: &'static str,
+        input: Value,
+    ) {
+        if self.action_pending.is_some() || !self.is_authed() {
+            return;
+        }
+        let kind = match editing_id {
+            Some(_) => ActionKind::UpdatePlan {
+                code: code.clone(),
+                category: category.clone(),
+            },
+            None => ActionKind::CreatePlan {
+                code: code.clone(),
+                category: category.clone(),
+            },
+        };
+        self.action_pending = Some(kind.clone());
+        self.notice = None;
+        let api = self.api.clone();
+        let tx = self.tx.clone();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let result = (|| -> Result<Value, ApiError> {
+                if current_category != category {
+                    api.mutate(
+                        "fund.setAllocation",
+                        json!({ "code": code, "allocationKey": category }),
+                    )?;
+                }
+                api.mutate(path, input)
+            })();
+            let _ = tx.send(AppMsg::Action { kind, result });
             ctx.request_repaint();
         });
     }
@@ -801,7 +849,7 @@ impl App {
     }
 
     fn ensure_dashboard_selection(&mut self) {
-        let Some(dashboard) = &self.dashboard else {
+        let Some(dashboard) = self.dashboard.clone() else {
             return;
         };
         let exists = dashboard
@@ -820,6 +868,17 @@ impl App {
                 .or_else(|| dashboard.funds.first().map(|fund| fund.code.clone()))
                 .unwrap_or_default();
             self.save_config();
+        }
+        if !self.initial_tree_expanded {
+            if let Some(position) = dashboard
+                .positions
+                .iter()
+                .find(|position| position.code == self.selected_fund)
+            {
+                self.expanded.insert(position.allocation_key.clone());
+                self.pending_tree_scroll = true;
+            }
+            self.initial_tree_expanded = true;
         }
     }
 
@@ -1306,38 +1365,37 @@ impl App {
             .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
-                widgets::card_frame(palette).show(ui, |ui| {
-                    ui.set_width(390.0);
+                widgets::login_frame(palette).show(ui, |ui| {
+                    ui.set_width(380.0);
                     ui.vertical_centered(|ui| {
-                        ui.add_space(6.0);
-                        ui.label(
-                            RichText::new("↗")
-                                .size(38.0)
-                                .strong()
-                                .color(palette.accent),
-                        );
-                        ui.label(
-                            RichText::new("基金账本 · DCA")
-                                .size(10.5)
-                                .strong()
-                                .color(palette.accent),
-                        );
                         ui.add_space(4.0);
+                        widgets::brand_mark(ui, palette, 66.0, 18.0);
+                        ui.add_space(10.0);
+                        ui.add(egui::Label::new(
+                            RichText::new("FUND LEDGER · DCA")
+                                .size(11.0)
+                                .semibold()
+                                .color(palette.accent)
+                                .extra_letter_spacing(1.8),
+                        ));
+                        ui.add_space(3.0);
                         ui.add(
                             egui::Label::new(
                                 RichText::new("多资产定投监控台")
-                                    .size(23.0)
-                                    .strong()
-                                    .color(palette.text),
+                                    .size(25.0)
+                                    .semibold()
+                                    .color(palette.text)
+                                    .extra_letter_spacing(-0.4),
                             )
                             .wrap(),
                         );
-                        ui.add_space(5.0);
+                        ui.add_space(6.0);
                         ui.add(
                             egui::Label::new(
                                 RichText::new("按现有资产配置分类管理每只基金；净值、收益、定投计划和交易流水都记在基金自己的账上。")
-                                    .size(12.0)
-                                    .color(palette.text_secondary),
+                                    .size(13.5)
+                                    .color(palette.text_secondary)
+                                    .line_height(Some(23.0)),
                             )
                             .wrap(),
                         );
@@ -1348,34 +1406,54 @@ impl App {
                         egui::TextEdit::singleline(&mut self.login_password)
                             .password(true)
                             .hint_text("请输入网站访问口令")
-                            .desired_width(f32::INFINITY),
+                            .desired_width(f32::INFINITY)
+                            .min_size(Vec2::new(0.0, 44.0))
+                            .margin(Margin::symmetric(12, 10)),
                     );
-                    if self.login_error.is_empty() {
-                        widgets::field_hint(ui, palette, "Web 与桌面端共用同一份基金账户数据。");
-                    } else {
+                    if !self.login_error.is_empty() {
                         ui.add_space(4.0);
                         widgets::field_error(ui, palette, &self.login_error);
                     }
-                    ui.add_space(12.0);
+                    ui.add_space(10.0);
                     if self.login_busy {
                         ui.horizontal(|ui| {
                             ui.spinner();
-                            ui.label(RichText::new("正在登录…").color(palette.text_secondary));
+                            ui.label(
+                                RichText::new("正在登录…")
+                                    .size(13.0)
+                                    .color(palette.text_secondary),
+                            );
                         });
                     } else {
-                        let button = widgets::primary_button(ui, palette, "进入账本");
-                        if button.clicked() || (input.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter))) {
+                        let button = ui.add_sized(
+                            Vec2::new(ui.available_width(), 44.0),
+                            egui::Button::new(
+                                RichText::new("进入账本")
+                                    .size(14.0)
+                                    .semibold()
+                                    .color(egui::Color32::WHITE),
+                            )
+                            .fill(palette.accent_strong)
+                            .stroke(Stroke::NONE)
+                            .corner_radius(egui::CornerRadius::same(9)),
+                        );
+                        if button.clicked()
+                            || (input.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)))
+                        {
                             submit = true;
                         }
                     }
-                    ui.add_space(12.0);
-                    ui.label(
-                        RichText::new(format!(
-                            "原生 Rust 桌面端 · 版本 {} · 不依赖 Electron",
-                            update::current_version()
-                        ))
-                        .size(10.5)
-                        .color(palette.text_muted),
+                    ui.add_space(18.0);
+                    ui.separator();
+                    ui.add_space(14.0);
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new("Web 与桌面端共用同一份基金账户数据 · 自动净值与定投记账")
+                                .size(11.5)
+                                .color(palette.text_muted)
+                                .line_height(Some(19.5)),
+                        )
+                        .wrap(),
                     );
                 });
             });
@@ -1386,79 +1464,115 @@ impl App {
 
     fn render_sidebar(&mut self, ui: &mut Ui, palette: Palette) {
         let sidebar_frame = egui::Frame::NONE
-            .fill(palette.panel)
-            .stroke(Stroke::new(1.0, palette.divider))
-            .inner_margin(Margin::symmetric(14, 16));
+            .fill(palette.sidebar_bg)
+            .stroke(Stroke::new(1.0, palette.border))
+            .inner_margin(Margin {
+                left: 14,
+                right: 14,
+                top: 22,
+                bottom: 18,
+            });
         egui::Panel::left("sidebar")
             .resizable(false)
-            .default_size(212.0)
+            .default_size(232.0)
             .frame(sidebar_frame)
             .show(ui, |ui| {
-                ui.label(
-                    RichText::new("多资产定投")
-                        .size(16.0)
-                        .strong()
-                        .color(palette.text),
-                );
-                ui.label(
-                    RichText::new("基金账本 · 定投计划")
-                        .size(10.5)
-                        .color(palette.text_muted),
-                );
-                ui.add_space(18.0);
-                ui.label(
-                    RichText::new("资产管理")
-                        .size(10.5)
-                        .strong()
-                        .color(palette.text_muted),
-                );
-                ui.add_space(4.0);
-                for page in [
-                    Page::Allocation,
-                    Page::Performance,
-                    Page::Market,
-                    Page::Settings,
-                ] {
-                    let active = self.page == page;
-                    if widgets::nav_item(ui, palette, page.label(), page.symbol(), active).clicked()
-                    {
-                        self.navigate(page);
-                    }
-                }
-                let remaining = ui.available_height();
-                if remaining > 100.0 {
-                    ui.add_space(remaining - 96.0);
-                }
-                ui.add_space(8.0);
-                widgets::soft_frame(palette).show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new("●").size(10.0).color(palette.positive));
-                        ui.vertical(|ui| {
-                            ui.label(
-                                RichText::new("已连接云端")
-                                    .size(11.5)
-                                    .strong()
-                                    .color(palette.text),
-                            );
-                            ui.label(
-                                RichText::new(
-                                    self.user()
-                                        .map(SessionUser::display_name)
-                                        .unwrap_or_else(|| "已登录".to_owned()),
-                                )
-                                .size(10.5)
+                ui.horizontal(|ui| {
+                    widgets::brand_mark(ui, palette, 32.0, 10.0);
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 2.0;
+                        ui.label(
+                            RichText::new("多资产定投")
+                                .size(14.0)
+                                .semibold()
+                                .color(palette.text),
+                        );
+                        ui.label(
+                            RichText::new("基金账本 · 定投计划")
+                                .size(11.0)
                                 .color(palette.text_muted),
-                            );
-                        });
+                        );
                     });
                 });
+                ui.add_space(14.0);
+                ui.horizontal(|ui| {
+                    ui.add_space(10.0);
+                    ui.label(
+                        RichText::new("资产管理")
+                            .size(11.0)
+                            .semibold()
+                            .color(palette.text_muted)
+                            .extra_letter_spacing(1.5),
+                    );
+                });
+                ui.add_space(4.0);
+                ui.scope(|ui| {
+                    ui.spacing_mut().item_spacing.y = 4.0;
+                    for page in [
+                        Page::Allocation,
+                        Page::Performance,
+                        Page::Market,
+                        Page::Settings,
+                    ] {
+                        let active = self.page == page;
+                        if widgets::nav_item(ui, palette, page.label(), page.icon(), active)
+                            .clicked()
+                        {
+                            self.navigate(page);
+                        }
+                    }
+                });
+                let remaining = ui.available_height();
+                if remaining > 104.0 {
+                    ui.add_space(remaining - 104.0);
+                }
+                ui.add_space(8.0);
+                egui::Frame::NONE
+                    .fill(palette.panel_soft)
+                    .stroke(Stroke::new(1.0, palette.border))
+                    .corner_radius(egui::CornerRadius::same(10))
+                    .inner_margin(Margin::symmetric(10, 9))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.horizontal(|ui| {
+                            let (dot_rect, _) =
+                                ui.allocate_exact_size(Vec2::splat(14.0), egui::Sense::hover());
+                            ui.painter().circle_filled(
+                                dot_rect.center(),
+                                6.0,
+                                palette.positive_soft,
+                            );
+                            ui.painter()
+                                .circle_filled(dot_rect.center(), 3.5, palette.positive);
+                            ui.vertical(|ui| {
+                                ui.spacing_mut().item_spacing.y = 1.0;
+                                ui.label(
+                                    RichText::new("已连接云端")
+                                        .size(12.0)
+                                        .semibold()
+                                        .color(palette.text),
+                                );
+                                ui.label(
+                                    RichText::new(
+                                        self.user()
+                                            .map(SessionUser::display_name)
+                                            .unwrap_or_else(|| "已登录".to_owned()),
+                                    )
+                                    .size(11.0)
+                                    .color(palette.text_muted),
+                                );
+                            });
+                        });
+                    });
                 ui.add_space(6.0);
-                ui.label(
-                    RichText::new(format!("版本 {}", update::current_version()))
-                        .size(10.0)
-                        .color(palette.text_muted),
-                );
+                ui.horizontal(|ui| {
+                    ui.add_space(6.0);
+                    ui.label(
+                        RichText::new(format!("版本 {}", update::current_version()))
+                            .size(11.0)
+                            .color(palette.text_muted),
+                    );
+                });
             });
     }
 
@@ -1473,7 +1587,12 @@ impl App {
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
                         egui::Frame::NONE
-                            .inner_margin(Margin::symmetric(24, 18))
+                            .inner_margin(Margin {
+                                left: 32,
+                                right: 32,
+                                top: 28,
+                                bottom: 44,
+                            })
                             .show(ui, |ui| match self.page {
                                 Page::Allocation => ui_allocation::render(self, ui, palette),
                                 Page::Performance => ui_performance::render(self, ui, palette),

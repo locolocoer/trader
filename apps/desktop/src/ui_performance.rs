@@ -1,8 +1,8 @@
 use crate::app::{App, ProfitMetric};
-use crate::charts::{line_chart, ChartSeries};
-use crate::format::{format_percent, format_signed_money};
+use crate::charts::{line_chart, AxisValueFormat, ChartSeries};
+use crate::format::{format_chart_date_hyphen, format_percent, format_signed_money};
 use crate::models::{FundPerformancePoint, FundPerformanceSeries};
-use crate::theme::Palette;
+use crate::theme::{Palette, RichTextExt};
 use crate::widgets;
 use eframe::egui::{self, Align, Layout, RichText, Ui, Vec2};
 
@@ -41,12 +41,8 @@ pub fn render(app: &mut App, ui: &mut Ui, palette: Palette) {
         palette,
         "PERFORMANCE",
         "收益分析",
-        "顶部展示全部基金合并后的总收益、当日总收益和总收益曲线；口径与基金账本保持一致。",
-        |ui| {
-            if widgets::secondary_button(ui, palette, "刷新").clicked() {
-                app.start_refresh(&context);
-            }
-        },
+        "查看全部基金的总收益和总收益曲线，也可以切换任意一只基金查看它自己的收益和曲线。",
+        |_ui| {},
     );
     if let Some(error) = &app.data_error {
         widgets::banner(ui, palette, &format!("收益数据刷新失败：{error}"), true);
@@ -110,11 +106,11 @@ pub fn render(app: &mut App, ui: &mut Ui, palette: Palette) {
         false,
         270.0,
     );
-    ui.add_space(14.0);
+    ui.add_space(16.0);
 
     ui.horizontal_top(|ui| {
         ui.allocate_ui_with_layout(
-            Vec2::new(305.0, 640.0),
+            Vec2::new(330.0, 680.0),
             Layout::top_down(Align::Min),
             |ui| {
                 widgets::card_frame(palette).show(ui, |ui| {
@@ -122,14 +118,14 @@ pub fn render(app: &mut App, ui: &mut Ui, palette: Palette) {
                     ui.horizontal(|ui| {
                         ui.label(
                             RichText::new("各基金收益")
-                                .size(13.0)
-                                .strong()
+                                .size(15.0)
+                                .semibold()
                                 .color(palette.text),
                         );
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             ui.label(
                                 RichText::new(format!("{} 只 · 按累计收益率排序", fund_rows.len()))
-                                    .size(10.5)
+                                    .size(12.0)
                                     .color(palette.text_muted),
                             );
                         });
@@ -197,7 +193,7 @@ pub fn render(app: &mut App, ui: &mut Ui, palette: Palette) {
                 });
             },
         );
-        ui.add_space(14.0);
+        ui.add_space(16.0);
         ui.vertical(|ui| {
             if let Some(row) = fund_rows.iter().find(|row| row.fund.code == selected_code) {
                 let total_return = row.position.map(|position| position.total_return);
@@ -301,26 +297,33 @@ fn performance_panel(
             ui.vertical(|ui| {
                 ui.label(
                     RichText::new(title)
-                        .size(if compact { 16.0 } else { 18.0 })
-                        .strong()
+                        .size(18.0)
+                        .semibold()
                         .color(palette.text),
                 );
                 if !subtitle.is_empty() {
-                    ui.label(RichText::new(subtitle).size(11.0).color(palette.text_muted));
+                    ui.label(RichText::new(subtitle).size(12.5).color(palette.text_muted));
                 }
             });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                for (value, label) in [
-                    (ProfitMetric::Return, "收益率"),
-                    (ProfitMetric::Profit, "收益额"),
-                ] {
-                    if ui.selectable_label(*metric == value, label).clicked() {
-                        *metric = value;
-                    }
-                }
+                widgets::segmented(
+                    ui,
+                    palette,
+                    if compact {
+                        "fund_performance_metric"
+                    } else {
+                        "total_performance_metric"
+                    },
+                    &[
+                        (ProfitMetric::Profit, "收益额"),
+                        (ProfitMetric::Return, "收益率"),
+                    ],
+                    metric,
+                    false,
+                );
             });
         });
-        ui.add_space(8.0);
+        ui.add_space(12.0);
 
         let points: Vec<&FundPerformancePoint> = {
             let mut points: Vec<&FundPerformancePoint> = performance.points.iter().collect();
@@ -391,30 +394,42 @@ fn performance_panel(
                 None,
             );
         });
-        ui.add_space(8.0);
+        ui.add_space(10.0);
 
-        let chart_points: Vec<[f64; 2]> = match metric {
-            ProfitMetric::Profit => points
-                .iter()
-                .enumerate()
-                .map(|(index, point)| [index as f64, point.cumulative_profit])
-                .collect(),
-            ProfitMetric::Return => points
-                .iter()
-                .filter_map(|point| point.cost_return.map(|value| (point, value)))
-                .enumerate()
-                .map(|(index, (_, value))| [index as f64, value])
-                .collect(),
-        };
+        let mut chart_points: Vec<[f64; 2]> = Vec::new();
+        let mut chart_labels: Vec<String> = Vec::new();
+        match metric {
+            ProfitMetric::Profit => {
+                for (index, point) in points.iter().enumerate() {
+                    chart_points.push([index as f64, point.cumulative_profit]);
+                    chart_labels.push(format_chart_date_hyphen(&point.date));
+                }
+            }
+            ProfitMetric::Return => {
+                let mut index = 0;
+                for point in &points {
+                    if let Some(value) = point.cost_return {
+                        chart_points.push([index as f64, value]);
+                        chart_labels.push(format_chart_date_hyphen(&point.date));
+                        index += 1;
+                    }
+                }
+            }
+        }
         let series = [ChartSeries {
             name: if *metric == ProfitMetric::Profit {
                 "累计收益".to_owned()
             } else {
                 "累计收益率".to_owned()
             },
-            color: palette.accent,
+            color: palette.chart_price,
             points: chart_points,
         }];
+        let y_format = if *metric == ProfitMetric::Profit {
+            AxisValueFormat::PerformanceProfit
+        } else {
+            AxisValueFormat::PerformanceReturn
+        };
         line_chart(
             ui,
             palette,
@@ -425,8 +440,10 @@ fn performance_panel(
             },
             height,
             &series,
-            Some(("零", 0.0, palette.divider)),
+            Some(("零", 0.0, palette.chart_ref)),
             "收益曲线需要至少两天的净值记录；当前数据不足。",
+            Some(&chart_labels),
+            y_format,
         );
         if points.len() >= 2 {
             ui.horizontal(|ui| {
@@ -442,7 +459,7 @@ fn performance_panel(
                             .map(|point| point.date.as_str())
                             .unwrap_or("—")
                     ))
-                    .size(10.5)
+                    .size(11.5)
                     .color(palette.text_muted),
                 );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -455,7 +472,7 @@ fn performance_panel(
                                 ProfitMetric::Return => "收益率按累计投入成本",
                             }
                         ))
-                        .size(10.5)
+                        .size(11.5)
                         .color(palette.text_muted),
                     );
                 });

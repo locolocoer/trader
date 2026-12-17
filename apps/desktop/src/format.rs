@@ -98,6 +98,23 @@ pub fn format_datetime(value: Option<&str>) -> String {
     }
 }
 
+pub fn format_chart_date(date: &str) -> String {
+    date.get(5..)
+        .map(|rest| rest.replacen('-', "/", 1))
+        .unwrap_or_else(|| date.to_owned())
+}
+
+pub fn format_chart_date_hyphen(date: &str) -> String {
+    date.get(5..).unwrap_or(date).to_owned()
+}
+
+pub fn format_chart_time(value: &str) -> String {
+    match DateTime::parse_from_rfc3339(value) {
+        Ok(datetime) => datetime.with_timezone(&Local).format("%H:%M").to_string(),
+        Err(_) => value.to_owned(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -110,5 +127,13 @@ mod tests {
         assert_eq!(format_percent_points(-1.28), "−1.28%");
         assert_eq!(format_weight(0.4326), "43.3%");
         assert_eq!(format_number(95.969289, 4), "95.9693");
+    }
+
+    #[test]
+    fn chart_date_labels() {
+        assert_eq!(format_chart_date("2026-12-17"), "12/17");
+        assert_eq!(format_chart_date_hyphen("2026-12-17"), "12-17");
+        assert_eq!(format_chart_date("bad"), "bad");
+        assert_eq!(format_chart_time("bad"), "bad");
     }
 }

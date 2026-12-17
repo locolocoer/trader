@@ -291,7 +291,7 @@ impl AddFundFormState {
                 let plan = self
                     .plan
                     .as_ref()
-                    .ok_or_else(|| "请先查询基金".to_owned())?;
+                    .ok_or_else(|| "请先识别基金".to_owned())?;
                 Ok(AddFundSubmission {
                     path: "fund.plan.create",
                     input: plan.input_json()?,
@@ -301,7 +301,7 @@ impl AddFundFormState {
                 let opening = self
                     .opening
                     .as_ref()
-                    .ok_or_else(|| "请先查询基金".to_owned())?;
+                    .ok_or_else(|| "请先识别基金".to_owned())?;
                 Ok(AddFundSubmission {
                     path: "fund.opening.createMany",
                     input: opening.input_json()?,

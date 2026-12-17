@@ -12,16 +12,6 @@ pub enum ThemeMode {
     System,
 }
 
-impl ThemeMode {
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Light => "浅色",
-            Self::Dark => "深色",
-            Self::System => "跟随系统",
-        }
-    }
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Config {

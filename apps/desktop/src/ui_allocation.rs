@@ -9,9 +9,9 @@ use crate::models::{
     allocation_color, allocation_label, allocation_target, asset_class_label, frequency_label,
     FundInfo, FundPlanView, FundPosition, FundTransaction,
 };
-use crate::theme::Palette;
+use crate::theme::{Palette, RichTextExt};
 use crate::widgets;
-use eframe::egui::{self, Align, Layout, RichText, Ui, Vec2};
+use eframe::egui::{self, Align, CornerRadius, FontId, Layout, Margin, RichText, Stroke, Ui, Vec2};
 use serde_json::json;
 use std::collections::HashMap;
 
@@ -137,7 +137,7 @@ pub fn render(app: &mut App, ui: &mut Ui, palette: Palette) {
             Some(palette.tone(data.performance.summary.cumulative_return)),
         );
     });
-    ui.add_space(10.0);
+    ui.add_space(12.0);
 
     let active_plans = data.plans.iter().filter(|plan| plan.enabled).count();
     let next_plan = data
@@ -188,31 +188,43 @@ pub fn render(app: &mut App, ui: &mut Ui, palette: Palette) {
         .fill(palette.accent_soft)
         .stroke(egui::Stroke::new(1.0, palette.accent_border))
         .corner_radius(egui::CornerRadius::same(11))
-        .inner_margin(egui::Margin::symmetric(12, 8))
+        .inner_margin(egui::Margin::symmetric(12, 9))
         .show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
-                widgets::pill(ui, "定投", palette.accent_soft_strong, palette.accent);
+                egui::Frame::NONE
+                    .fill(palette.accent_soft_strong)
+                    .corner_radius(egui::CornerRadius::same(6))
+                    .inner_margin(egui::Margin::symmetric(9, 2))
+                    .show(ui, |ui| {
+                        ui.label(
+                            RichText::new("定投")
+                                .size(11.5)
+                                .semibold()
+                                .color(palette.accent),
+                        );
+                    });
                 ui.add(
                     egui::Label::new(
                         RichText::new(plan_brief)
-                            .size(12.0)
-                            .color(palette.text_secondary),
+                            .size(12.5)
+                            .color(palette.text_secondary)
+                            .line_height(Some(19.0)),
                     )
                     .wrap(),
                 );
             });
         });
-    ui.add_space(14.0);
+    ui.add_space(16.0);
 
     ui.horizontal_top(|ui| {
         ui.allocate_ui_with_layout(
-            Vec2::new(342.0, 640.0),
+            Vec2::new(360.0, 680.0),
             Layout::top_down(Align::Min),
             |ui| {
                 render_tree(app, ui, palette, &data);
             },
         );
-        ui.add_space(14.0);
+        ui.add_space(16.0);
         ui.vertical(|ui| {
             render_detail(app, ui, palette, &data);
         });
@@ -231,32 +243,46 @@ fn render_tree(app: &mut App, ui: &mut Ui, palette: Palette, data: &crate::model
         ui.horizontal(|ui| {
             ui.label(
                 RichText::new("分类与基金")
-                    .size(14.0)
-                    .strong()
+                    .size(15.0)
+                    .semibold()
                     .color(palette.text),
             );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.label(
                     RichText::new(format!("{} 只基金", data.funds.len()))
-                        .size(10.5)
+                        .size(12.0)
                         .color(palette.text_muted),
                 );
             });
         });
-        ui.add_space(6.0);
-        ui.horizontal(|ui| {
-            ui.label(RichText::new("⌕").color(palette.text_muted));
-            let search_width = (ui.available_width() - 42.0).max(120.0);
-            let response = ui.add(
-                egui::TextEdit::singleline(&mut app.search)
-                    .hint_text("搜索基金名称或代码")
-                    .desired_width(search_width),
-            );
-            if !app.search.is_empty() && ui.small_button("×").clicked() {
-                app.search.clear();
-            }
-            let _ = response;
-        });
+        ui.add_space(8.0);
+        egui::Frame::NONE
+            .fill(palette.input)
+            .stroke(Stroke::new(1.0, palette.border))
+            .corner_radius(CornerRadius::same(8))
+            .inner_margin(Margin::symmetric(10, 0))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.set_min_height(38.0);
+                ui.horizontal(|ui| {
+                    widgets::search_icon(ui, palette, 16.0);
+                    let clear_width = if app.search.is_empty() { 0.0 } else { 40.0 };
+                    let search_width = (ui.available_width() - clear_width - 2.0).max(80.0);
+                    let _ = ui.add(
+                        egui::TextEdit::singleline(&mut app.search)
+                            .frame(egui::Frame::NONE)
+                            .hint_text("搜索基金名称或代码")
+                            .font(FontId::proportional(13.0))
+                            .desired_width(search_width)
+                            .margin(Margin::symmetric(0, 8)),
+                    );
+                    if !app.search.is_empty()
+                        && widgets::ghost_icon_button(ui, palette, "×", 30.0, 16.0).clicked()
+                    {
+                        app.search.clear();
+                    }
+                });
+            });
         ui.add_space(8.0);
         let query = app.search.trim().to_lowercase();
         let mut toggled: Option<String> = None;
@@ -264,11 +290,13 @@ fn render_tree(app: &mut App, ui: &mut Ui, palette: Palette, data: &crate::model
         let mut selected_cash_clicked = false;
         let mut selected_fund_clicked: Option<String> = None;
         let mut visible_count = 0usize;
+        let mut scrolled_to_selected = false;
+        let list_height = (ui.available_height() - 4.0).max(260.0);
         egui::ScrollArea::vertical()
             .id_salt("allocation_tree_scroll")
-            .max_height(610.0)
+            .max_height(list_height)
             .show(ui, |ui| {
-                for category in &data.categories {
+                for (category_index, category) in data.categories.iter().enumerate() {
                     let funds: Vec<&FundPosition> = category
                         .funds
                         .iter()
@@ -283,35 +311,23 @@ fn render_tree(app: &mut App, ui: &mut Ui, palette: Palette, data: &crate::model
                     }
                     visible_count += 1;
                     let is_open = !query.is_empty() || app.expanded.contains(&category.key);
+                    ui.add_space(4.0);
+                    let (toggle_clicked, add_clicked) = widgets::tree_category_header(
+                        ui,
+                        palette,
+                        &category.label,
+                        allocation_color(&category.key),
+                        is_open,
+                    );
+                    if toggle_clicked {
+                        toggled = Some(category.key.clone());
+                    }
+                    if add_clicked {
+                        open_add = Some(category.key.clone());
+                    }
+                    ui.add_space(2.0);
                     ui.horizontal(|ui| {
-                        if ui.small_button(if is_open { "▾" } else { "▸" }).clicked() {
-                            toggled = Some(category.key.clone());
-                        }
-                        ui.label(
-                            RichText::new("●")
-                                .size(10.0)
-                                .color(allocation_color(&category.key)),
-                        );
-                        ui.add(
-                            egui::Label::new(
-                                RichText::new(&category.label)
-                                    .size(13.0)
-                                    .strong()
-                                    .color(palette.text),
-                            )
-                            .wrap(),
-                        );
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if ui
-                                .small_button("+")
-                                .on_hover_text(format!("往{}添加基金", category.label))
-                                .clicked()
-                            {
-                                open_add = Some(category.key.clone());
-                            }
-                        });
-                    });
-                    ui.horizontal(|ui| {
+                        ui.add_space(34.0);
                         let weight = format_weight(category.weight);
                         let target = allocation_target(&category.key);
                         ui.label(
@@ -326,7 +342,7 @@ fn render_tree(app: &mut App, ui: &mut Ui, palette: Palette, data: &crate::model
                                     weight
                                 )
                             })
-                            .size(10.5)
+                            .size(12.0)
                             .color(palette.text_muted),
                         );
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -338,89 +354,110 @@ fn render_tree(app: &mut App, ui: &mut Ui, palette: Palette, data: &crate::model
                             };
                             ui.label(
                                 RichText::new(format_money(value))
-                                    .size(11.0)
+                                    .size(12.0)
                                     .color(palette.text_secondary),
                             );
                         });
                     });
                     if is_open {
-                        ui.add_space(2.0);
-                        if category.key == "cash" {
-                            let cash_balance =
-                                app.cash.as_ref().map(|cash| cash.balance).unwrap_or(0.0);
-                            if widgets::tree_fund_row(
-                                ui,
-                                palette,
-                                app.cash_selected,
-                                "现金账户",
-                                "定投扣款 · 只做定期校准",
-                                &format_money(cash_balance),
-                                "可用现金",
-                                palette.text_secondary,
-                                "",
-                                palette.text_muted,
-                            )
-                            .clicked()
-                            {
-                                selected_cash_clicked = true;
-                            }
-                        }
-                        for fund in &funds {
-                            let active = !app.cash_selected && app.selected_fund == fund.code;
-                            let latest = data
-                                .fund_performance
-                                .get(&fund.code)
-                                .and_then(|series| series.points.last());
-                            let plan_count = plan_count_by_code
-                                .get(fund.code.as_str())
-                                .copied()
-                                .unwrap_or(0);
-                            let subtitle = format!(
-                                "{} · {}",
-                                fund.code,
-                                if plan_count > 0 {
-                                    format!("定投 {plan_count} 个")
-                                } else {
-                                    "未设定投".to_owned()
+                        ui.add_space(4.0);
+                        ui.horizontal(|ui| {
+                            ui.add_space(20.0);
+                            ui.vertical(|ui| {
+                                ui.spacing_mut().item_spacing.y = 2.0;
+                                if category.key == "cash" {
+                                    let cash_balance =
+                                        app.cash.as_ref().map(|cash| cash.balance).unwrap_or(0.0);
+                                    let row = widgets::tree_fund_row(
+                                        ui,
+                                        palette,
+                                        app.cash_selected,
+                                        "现金账户",
+                                        "定投扣款 · 只做定期校准",
+                                        &format_money(cash_balance),
+                                        "可用现金",
+                                        palette.text_secondary,
+                                        "",
+                                        palette.text_muted,
+                                    );
+                                    if row.clicked() {
+                                        selected_cash_clicked = true;
+                                    }
                                 }
-                            );
-                            let today = latest
-                                .and_then(|point| point.daily_profit)
-                                .map(|value| format!("今日 {}", format_signed_money(value)))
-                                .unwrap_or_else(|| "今日 —".to_owned());
-                            let today_color = latest
-                                .and_then(|point| point.daily_profit)
-                                .map(|value| palette.tone(value))
-                                .unwrap_or(palette.text_muted);
-                            if widgets::tree_fund_row(
-                                ui,
-                                palette,
-                                active,
-                                &fund.name,
-                                &subtitle,
-                                &format_money(fund.market_value),
-                                &format_signed_money(fund.total_pnl),
-                                palette.tone(fund.total_pnl),
-                                &today,
-                                today_color,
-                            )
-                            .clicked()
-                            {
-                                selected_fund_clicked = Some(fund.code.clone());
-                            }
-                        }
-                        if category.key != "cash" && funds.is_empty() {
-                            ui.horizontal(|ui| {
-                                ui.label(
-                                    RichText::new("该分类暂无基金")
-                                        .size(11.0)
-                                        .color(palette.text_muted),
-                                );
-                                if ui.small_button("添加基金").clicked() {
-                                    open_add = Some(category.key.clone());
+                                for fund in &funds {
+                                    let active =
+                                        !app.cash_selected && app.selected_fund == fund.code;
+                                    let latest = data
+                                        .fund_performance
+                                        .get(&fund.code)
+                                        .and_then(|series| series.points.last());
+                                    let plan_count = plan_count_by_code
+                                        .get(fund.code.as_str())
+                                        .copied()
+                                        .unwrap_or(0);
+                                    let subtitle = format!(
+                                        "{} · {}",
+                                        fund.code,
+                                        if plan_count > 0 {
+                                            format!("定投 {plan_count} 个")
+                                        } else {
+                                            "未设定投".to_owned()
+                                        }
+                                    );
+                                    let today = latest
+                                        .and_then(|point| point.daily_profit)
+                                        .map(|value| format!("今日 {}", format_signed_money(value)))
+                                        .unwrap_or_else(|| "今日 —".to_owned());
+                                    let today_color = latest
+                                        .and_then(|point| point.daily_profit)
+                                        .map(|value| palette.tone(value))
+                                        .unwrap_or(palette.text_muted);
+                                    let row = widgets::tree_fund_row(
+                                        ui,
+                                        palette,
+                                        active,
+                                        &fund.name,
+                                        &subtitle,
+                                        &format_money(fund.market_value),
+                                        &format_signed_money(fund.total_pnl),
+                                        palette.tone(fund.total_pnl),
+                                        &today,
+                                        today_color,
+                                    );
+                                    if active && app.pending_tree_scroll {
+                                        row.scroll_to_me(Some(Align::Center));
+                                        scrolled_to_selected = true;
+                                    }
+                                    if row.clicked() {
+                                        selected_fund_clicked = Some(fund.code.clone());
+                                    }
+                                }
+                                if category.key != "cash" && funds.is_empty() {
+                                    ui.horizontal(|ui| {
+                                        ui.label(
+                                            RichText::new("该分类暂无基金")
+                                                .size(12.5)
+                                                .color(palette.text_muted),
+                                        );
+                                        let link = ui.add(
+                                            egui::Button::new(
+                                                RichText::new("添加基金")
+                                                    .size(12.5)
+                                                    .color(palette.accent),
+                                            )
+                                            .frame(false),
+                                        );
+                                        if link.clicked() {
+                                            open_add = Some(category.key.clone());
+                                        }
+                                    });
                                 }
                             });
-                        }
+                        });
+                    }
+                    if category_index + 1 < data.categories.len() {
+                        ui.add_space(6.0);
+                        ui.separator();
                     }
                 }
                 if visible_count == 0 {
@@ -428,15 +465,18 @@ fn render_tree(app: &mut App, ui: &mut Ui, palette: Palette, data: &crate::model
                     ui.vertical_centered(|ui| {
                         ui.label(
                             RichText::new("没有找到匹配的基金")
-                                .size(12.0)
+                                .size(12.5)
                                 .color(palette.text_secondary),
                         );
-                        if ui.small_button("清空搜索").clicked() {
+                        if widgets::small_button(ui, palette, "清空搜索").clicked() {
                             app.search.clear();
                         }
                     });
                 }
             });
+        if scrolled_to_selected {
+            app.pending_tree_scroll = false;
+        }
         if let Some(key) = toggled {
             if app.expanded.contains(&key) {
                 app.expanded.remove(&key);
@@ -518,14 +558,14 @@ fn render_detail(
                 ui.horizontal(|ui| {
                     ui.label(
                         RichText::new("●")
-                            .size(13.0)
+                            .size(12.0)
                             .color(allocation_color(&position.allocation_key)),
                     );
                     ui.add(
                         egui::Label::new(
                             RichText::new(&position.name)
                                 .size(20.0)
-                                .strong()
+                                .semibold()
                                 .color(palette.text),
                         )
                         .wrap(),
@@ -542,7 +582,7 @@ fn render_detail(
                             .map(|company| format!(" · {company}"))
                             .unwrap_or_default()
                     ))
-                    .size(11.5)
+                    .size(12.5)
                     .color(palette.text_secondary),
                 );
                 ui.label(
@@ -552,7 +592,7 @@ fn render_detail(
                         position.nav_date,
                         data.as_of
                     ))
-                    .size(11.0)
+                    .size(12.5)
                     .color(palette.text_muted),
                 );
             });
@@ -560,7 +600,7 @@ fn render_detail(
                 let mut allocation = position.allocation_key.clone();
                 egui::ComboBox::from_id_salt("fund_allocation")
                     .selected_text(allocation_label(&allocation))
-                    .width(120.0)
+                    .width(128.0)
                     .show_ui(ui, |ui| {
                         for key in crate::models::ALLOCATION_KEYS {
                             ui.selectable_value(
@@ -570,6 +610,11 @@ fn render_detail(
                             );
                         }
                     });
+                ui.label(
+                    RichText::new("归属分类")
+                        .size(12.0)
+                        .color(palette.text_secondary),
+                );
                 if allocation != position.allocation_key && app.action_pending.is_none() {
                     app.start_action(
                         ui.ctx(),
@@ -583,7 +628,7 @@ fn render_detail(
                 }
             });
         });
-        ui.add_space(10.0);
+        ui.add_space(12.0);
         ui.columns(3, |columns| {
             widgets::stat_card(
                 &mut columns[0],
@@ -615,7 +660,7 @@ fn render_detail(
                 None,
             );
         });
-        ui.add_space(6.0);
+        ui.add_space(10.0);
         ui.columns(3, |columns| {
             widgets::stat_card(
                 &mut columns[0],
@@ -643,31 +688,32 @@ fn render_detail(
             );
         });
         ui.add_space(10.0);
-        ui.horizontal(|ui| {
-            let plan_active = app.detail_tab == DetailTab::Plans;
-            let tx_active = app.detail_tab == DetailTab::Transactions;
-            if ui
-                .selectable_label(plan_active, format!("定投计划  {}", plans.len()))
-                .clicked()
-            {
-                app.detail_tab = if plan_active {
-                    DetailTab::None
-                } else {
-                    DetailTab::Plans
-                };
-            }
-            if ui
-                .selectable_label(tx_active, format!("交易流水  {}", transactions.len()))
-                .clicked()
-            {
-                app.detail_tab = if tx_active {
-                    DetailTab::None
-                } else {
-                    DetailTab::Transactions
-                };
-            }
+        ui.scope(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            ui.spacing_mut().item_spacing.y = 0.0;
+            ui.horizontal(|ui| {
+                let plan_active = app.detail_tab == DetailTab::Plans;
+                let tx_active = app.detail_tab == DetailTab::Transactions;
+                if widgets::tab_button(ui, palette, "定投计划", plans.len(), plan_active).clicked()
+                {
+                    app.detail_tab = if plan_active {
+                        DetailTab::None
+                    } else {
+                        DetailTab::Plans
+                    };
+                }
+                if widgets::tab_button(ui, palette, "交易流水", transactions.len(), tx_active)
+                    .clicked()
+                {
+                    app.detail_tab = if tx_active {
+                        DetailTab::None
+                    } else {
+                        DetailTab::Transactions
+                    };
+                }
+            });
+            ui.separator();
         });
-        ui.separator();
         match app.detail_tab {
             DetailTab::Plans => render_plans_tab(app, ui, palette, fund, position, &plans),
             DetailTab::Transactions => {
@@ -707,12 +753,13 @@ fn render_plans_tab(
             ui.vertical_centered(|ui| {
                 ui.label(
                     RichText::new("这只基金还没有定投计划")
-                        .strong()
+                        .size(13.5)
+                        .semibold()
                         .color(palette.text),
                 );
                 ui.label(
                     RichText::new("设置每期金额和频率后，系统会按公布净值自动记账。")
-                        .size(11.5)
+                        .size(12.5)
                         .color(palette.text_secondary),
                 );
             });
@@ -727,8 +774,8 @@ fn render_plans_tab(
                     ui.add(
                         egui::Label::new(
                             RichText::new(format_money(plan.amount))
-                                .size(17.0)
-                                .strong()
+                                .size(16.0)
+                                .semibold()
                                 .color(palette.text),
                         ),
                     );
@@ -738,39 +785,56 @@ fn render_plans_tab(
                             plan.weekday,
                             plan.day_of_month,
                         ))
-                        .size(11.0)
+                        .size(12.5)
                         .color(palette.text_muted),
                     );
                 });
                 ui.add_space(18.0);
                 ui.vertical(|ui| {
                     ui.label(
-                        RichText::new(format!(
-                            "下一次 {}",
-                            plan.next_execution_date.as_deref().unwrap_or("—")
-                        ))
-                        .size(11.5)
-                        .color(palette.text_secondary),
+                        RichText::new("下一次")
+                            .size(11.5)
+                            .color(palette.text_muted),
                     );
                     ui.label(
-                        RichText::new(format!(
-                            "最近执行 {}",
-                            plan.last_executed_date.as_deref().unwrap_or("—")
-                        ))
-                        .size(11.5)
-                        .color(palette.text_secondary),
+                        RichText::new(
+                            plan.next_execution_date.as_deref().unwrap_or("—"),
+                        )
+                        .size(12.5)
+                        .color(palette.text),
+                    );
+                });
+                ui.add_space(18.0);
+                ui.vertical(|ui| {
+                    ui.label(
+                        RichText::new("最近执行")
+                            .size(11.5)
+                            .color(palette.text_muted),
+                    );
+                    ui.label(
+                        RichText::new(plan.last_executed_date.as_deref().unwrap_or("—"))
+                            .size(12.5)
+                            .color(palette.text),
                     );
                 });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if app.action_pending.is_none() {
-                        let toggle_label = if plan.enabled { "停用" } else { "启用" };
-                        if ui.small_button(toggle_label).clicked() {
-                            app.toggle_plan(&context, plan, &position.allocation_key);
+                        if widgets::small_danger_button(ui, palette, "删除").clicked() {
+                            app.ask_confirm(ConfirmState {
+                                title: "删除定投计划".to_owned(),
+                                description: format!(
+                                    "删除「{}」的定投计划？已生成的历史交易会保留，尚未确认份额的定投会取消并退回现金，之后不会再自动执行。",
+                                    fund.name
+                                ),
+                                confirm_label: "删除".to_owned(),
+                                action: ConfirmAction::DeletePlan {
+                                    id: plan.id,
+                                    code: fund.code.clone(),
+                                    category: position.allocation_key.clone(),
+                                },
+                            });
                         }
-                        if ui.small_button("编辑").clicked() {
-                            app.open_plan_form(fund, Some(plan), &position.allocation_key);
-                        }
-                        if ui.small_button("重置").clicked() {
+                        if widgets::small_danger_button(ui, palette, "重置").clicked() {
                             app.ask_confirm(ConfirmState {
                                 title: "重置定投计划".to_owned(),
                                 description: format!(
@@ -785,20 +849,12 @@ fn render_plans_tab(
                                 },
                             });
                         }
-                        if ui.small_button("删除").clicked() {
-                            app.ask_confirm(ConfirmState {
-                                title: "删除定投计划".to_owned(),
-                                description: format!(
-                                    "删除「{}」的定投计划？已生成的历史交易会保留，尚未确认份额的定投会取消并退回现金，之后不会再自动执行。",
-                                    fund.name
-                                ),
-                                confirm_label: "删除".to_owned(),
-                                action: ConfirmAction::DeletePlan {
-                                    id: plan.id,
-                                    code: fund.code.clone(),
-                                    category: position.allocation_key.clone(),
-                                },
-                            });
+                        if widgets::small_button(ui, palette, "编辑").clicked() {
+                            app.open_plan_form(fund, Some(plan), &position.allocation_key);
+                        }
+                        let toggle_label = if plan.enabled { "停用" } else { "启用" };
+                        if widgets::small_button(ui, palette, toggle_label).clicked() {
+                            app.toggle_plan(&context, plan, &position.allocation_key);
                         }
                     }
                 });
@@ -864,7 +920,7 @@ fn render_plans_tab(
                             .collect::<Vec<_>>()
                             .join(" · "),
                     )
-                    .size(11.0)
+                    .size(12.0)
                     .color(palette.text_muted),
                 );
             }
@@ -887,7 +943,11 @@ fn render_plans_tab(
                     String::new()
                 }
             );
-            egui::CollapsingHeader::new(RichText::new(summary).size(11.5).color(palette.text_secondary))
+            egui::CollapsingHeader::new(
+                RichText::new(summary)
+                    .size(12.5)
+                    .color(palette.text_secondary),
+            )
                 .id_salt(format!("plan_history_{}", plan.id))
                 .default_open(false)
                 .show(ui, |ui| {
@@ -905,13 +965,12 @@ fn render_plans_tab(
                         .show(ui, |ui| {
                             egui::Grid::new(format!("plan_history_table_{}", plan.id))
                                 .num_columns(4)
-                                .spacing([12.0, 4.0])
-                                .striped(true)
+                                .spacing([12.0, 7.0])
                                 .show(ui, |ui| {
                                     for label in ["期次", "金额", "状态", "记账信息"] {
                                         ui.label(
                                             RichText::new(label)
-                                                .size(10.5)
+                                                .size(11.5)
                                                 .color(palette.text_muted),
                                         );
                                     }
@@ -919,12 +978,12 @@ fn render_plans_tab(
                                     for entry in &plan.history {
                                         ui.label(
                                             RichText::new(&entry.scheduled_date)
-                                                .size(11.0)
+                                                .size(12.0)
                                                 .color(palette.text_secondary),
                                         );
                                         ui.label(
                                             RichText::new(format_money(entry.amount))
-                                                .size(11.0)
+                                                .size(12.0)
                                                 .color(palette.text),
                                         );
                                         let (label, color) = match entry.status.as_str() {
@@ -934,7 +993,7 @@ fn render_plans_tab(
                                             "revoked" => ("已撤销", palette.text_muted),
                                             _ => ("未执行", palette.text_muted),
                                         };
-                                        ui.label(RichText::new(label).size(11.0).color(color));
+                                        ui.label(RichText::new(label).size(12.0).color(color));
                                         let booking = match entry.status.as_str() {
                                             "executed" => format!(
                                                 "{}{}{}",
@@ -968,7 +1027,7 @@ fn render_plans_tab(
                                         ui.add(
                                             egui::Label::new(
                                                 RichText::new(booking)
-                                                    .size(10.5)
+                                                    .size(12.0)
                                                     .color(palette.text_muted),
                                             )
                                             .wrap(),
@@ -1037,23 +1096,28 @@ fn render_transactions_tab(
         egui::Frame::NONE
             .fill(palette.warning_soft)
             .stroke(egui::Stroke::new(1.0, palette.warning_border))
-            .corner_radius(egui::CornerRadius::same(9))
-            .inner_margin(egui::Margin::symmetric(12, 8))
+            .corner_radius(egui::CornerRadius::same(10))
+            .inner_margin(egui::Margin::symmetric(12, 9))
             .show(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
-                    ui.label(RichText::new("份额待确认").strong().color(palette.warning));
+                    ui.label(
+                        RichText::new("份额待确认")
+                            .size(12.5)
+                            .semibold()
+                            .color(palette.warning),
+                    );
                     ui.label(
                         RichText::new(format!(
                             "{} 笔 · 待确认金额 {}",
                             pending_orders.len(),
                             format_money(pending_amount)
                         ))
-                        .size(12.0)
+                        .size(12.5)
                         .color(palette.text_secondary),
                     );
                     ui.label(
                         RichText::new("已从现金账户扣款，净值公布后自动确认份额")
-                            .size(10.5)
+                            .size(11.5)
                             .color(palette.text_muted),
                     );
                 });
@@ -1079,18 +1143,18 @@ fn render_transactions_tab(
                 );
                 ui.label(
                     RichText::new(format!("{} 笔", opening_transactions.len()))
-                        .size(12.0)
-                        .strong()
+                        .size(12.5)
+                        .semibold()
                         .color(palette.text),
                 );
                 ui.label(
                     RichText::new(format!("合计份额 {}", format_number(opening_shares, 4)))
-                        .size(12.0)
+                        .size(12.5)
                         .color(palette.text_secondary),
                 );
                 ui.label(
                     RichText::new(format!("合计成本 {}", format_money(opening_cost)))
-                        .size(12.0)
+                        .size(12.5)
                         .color(palette.text_secondary),
                 );
             });
@@ -1101,10 +1165,15 @@ fn render_transactions_tab(
         widgets::soft_frame(palette).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.vertical_centered(|ui| {
-                ui.label(RichText::new("还没有交易记录").strong().color(palette.text));
+                ui.label(
+                    RichText::new("还没有交易记录")
+                        .size(13.5)
+                        .semibold()
+                        .color(palette.text),
+                );
                 ui.label(
                     RichText::new("首次建仓、补录买入或卖出都可以从这里记录。")
-                        .size(11.5)
+                        .size(12.5)
                         .color(palette.text_secondary),
                 );
             });
@@ -1117,13 +1186,12 @@ fn render_transactions_tab(
         .show(ui, |ui| {
             egui::Grid::new("fund_transaction_table")
                 .num_columns(7)
-                .spacing([12.0, 4.0])
-                .striped(true)
+                .spacing([12.0, 8.0])
                 .show(ui, |ui| {
                     for label in ["日期", "方向", "金额", "份额", "净值", "来源", ""] {
                         ui.label(
                             RichText::new(label)
-                                .size(10.5)
+                                .size(11.5)
                                 .color(palette.text_muted),
                         );
                     }
@@ -1131,14 +1199,14 @@ fn render_transactions_tab(
                     for order in pending_orders {
                         ui.label(
                             RichText::new(&order.scheduled_date)
-                                .size(11.0)
+                                .size(12.5)
                                 .color(palette.text_secondary),
                         );
-                        ui.label(RichText::new("买入").color(palette.positive));
-                        ui.label(format_money(order.amount));
+                        ui.label(RichText::new("买入").size(12.5).color(palette.positive));
+                        ui.label(RichText::new(format_money(order.amount)).size(12.5));
                         ui.label(
                             RichText::new("份额待确认")
-                                .size(11.0)
+                                .size(11.5)
                                 .color(palette.warning),
                         );
                         ui.label("—");
@@ -1152,7 +1220,7 @@ fn render_transactions_tab(
                                     .map(|platform| format!(" · {platform}"))
                                     .unwrap_or_default()
                             ))
-                            .size(11.0)
+                            .size(12.0)
                             .color(palette.text_secondary),
                         );
                         ui.label("");
@@ -1163,7 +1231,7 @@ fn render_transactions_tab(
                         let is_plan = transaction.source == "plan";
                         ui.label(
                             RichText::new(&transaction.date)
-                                .size(11.0)
+                                .size(12.5)
                                 .color(palette.text_secondary),
                         );
                         ui.label(
@@ -1174,7 +1242,7 @@ fn render_transactions_tab(
                             } else {
                                 "卖出"
                             })
-                            .size(11.0)
+                            .size(12.5)
                             .color(if is_opening {
                                 palette.text_secondary
                             } else if transaction.kind == "buy" {
@@ -1183,13 +1251,18 @@ fn render_transactions_tab(
                                 palette.negative
                             }),
                         );
-                        ui.label(if is_opening {
-                            format!("成本 {}", format_money(transaction.amount))
-                        } else {
-                            format_money(transaction.amount)
-                        });
-                        ui.label(format_number(transaction.shares, 4));
-                        ui.label(format_number(transaction.nav, 4));
+                        ui.label(
+                            RichText::new(if is_opening {
+                                format!("成本 {}", format_money(transaction.amount))
+                            } else {
+                                format_money(transaction.amount)
+                            })
+                            .size(12.5),
+                        );
+                        ui.label(
+                            RichText::new(format_number(transaction.shares, 4)).size(12.5),
+                        );
+                        ui.label(RichText::new(format_number(transaction.nav, 4)).size(12.5));
                         ui.label(
                             RichText::new(format!(
                                 "{}{}{}",
@@ -1215,13 +1288,22 @@ fn render_transactions_tab(
                                     .map(|platform| format!(" · {platform}"))
                                     .unwrap_or_default()
                             ))
-                            .size(11.0)
+                            .size(12.0)
                             .color(palette.text_secondary),
                         );
-                        if app.action_pending.is_none() && ui.small_button(if is_plan { "撤销" } else { "删除" }).clicked() {
+                        let action_label = if is_plan { "撤销" } else { "删除" };
+                        let action = ui.add(
+                            egui::Button::new(
+                                RichText::new(action_label)
+                                    .size(12.5)
+                                    .color(palette.negative),
+                            )
+                            .frame(false),
+                        );
+                        if app.action_pending.is_none() && action.clicked() {
                             pending_delete = Some((
                                 transaction.id,
-                                if is_plan { "撤销" } else { "删除" },
+                                action_label,
                                 if is_plan {
                                     format!(
                                         "撤销 {} 这期定投记录？撤销后该期不会再次自动补记，基金账本会重新计算。",
@@ -1278,19 +1360,19 @@ fn render_cash_detail(app: &mut App, ui: &mut Ui, palette: Palette) {
                 ui.horizontal(|ui| {
                     ui.label(
                         RichText::new("●")
-                            .size(13.0)
+                            .size(12.0)
                             .color(allocation_color("cash")),
                     );
                     ui.label(
                         RichText::new("现金账户")
                             .size(20.0)
-                            .strong()
+                            .semibold()
                             .color(palette.text),
                     );
                 });
                 ui.label(
                     RichText::new("用于定投扣款 · 只做定期校准")
-                        .size(11.5)
+                        .size(12.5)
                         .color(palette.text_secondary),
                 );
             });
@@ -1298,14 +1380,14 @@ fn render_cash_detail(app: &mut App, ui: &mut Ui, palette: Palette) {
         ui.add_space(12.0);
         ui.label(
             RichText::new("当前余额")
-                .size(11.0)
+                .size(12.0)
                 .color(palette.text_muted),
         );
         ui.add(
             egui::Label::new(
                 RichText::new(format_money(cash.balance))
                     .size(38.0)
-                    .strong()
+                    .semibold()
                     .color(palette.text),
             ),
         );
@@ -1342,7 +1424,7 @@ fn render_cash_detail(app: &mut App, ui: &mut Ui, palette: Palette) {
             ui.label(
                 RichText::new("校准余额")
                     .size(14.0)
-                    .strong()
+                    .semibold()
                     .color(palette.text),
             );
             widgets::field_hint(
@@ -1355,7 +1437,9 @@ fn render_cash_detail(app: &mut App, ui: &mut Ui, palette: Palette) {
             let input = ui.add(
                 egui::TextEdit::singleline(&mut app.cash_input)
                     .hint_text("核对账户后的实际余额")
-                    .desired_width(f32::INFINITY),
+                    .desired_width(f32::INFINITY)
+                    .min_size(Vec2::new(0.0, 44.0))
+                    .margin(Margin::symmetric(12, 10)),
             );
             if input.changed() {
                 app.cash_form_error.clear();
@@ -1386,7 +1470,7 @@ fn render_cash_detail(app: &mut App, ui: &mut Ui, palette: Palette) {
             if !app.cash_form_notice.is_empty() {
                 ui.label(
                     RichText::new(&app.cash_form_notice)
-                        .size(11.5)
+                        .size(12.0)
                         .color(palette.positive),
                 );
             }

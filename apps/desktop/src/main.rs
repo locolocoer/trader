@@ -20,8 +20,8 @@ mod widgets;
 fn main() -> eframe::Result {
     let icon = eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png")).ok();
     let mut viewport = eframe::egui::ViewportBuilder::default()
-        .with_inner_size([1320.0, 860.0])
-        .with_min_inner_size([1000.0, 660.0])
+        .with_inner_size([1440.0, 900.0])
+        .with_min_inner_size([1180.0, 720.0])
         .with_title("多资产定投监控台");
     if let Some(icon) = icon {
         viewport = viewport.with_icon(icon);
