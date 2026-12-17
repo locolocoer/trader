@@ -12,6 +12,7 @@ use crate::theme::{self, Palette, RichTextExt};
 use crate::ui_allocation;
 use crate::ui_forms;
 use crate::ui_market;
+use crate::ui_performance;
 use crate::ui_settings;
 use crate::update::{self, UpdateEvent};
 use crate::widgets;
@@ -28,6 +29,7 @@ pub const REPORT_BUGS_URL: &str = "https://github.com/locolocoer/trader/issues";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Page {
     Allocation,
+    Performance,
     Market,
     Settings,
 }
@@ -35,6 +37,7 @@ pub enum Page {
 impl Page {
     pub fn from_key(value: &str) -> Self {
         match value {
+            "returns" => Self::Performance,
             "market" => Self::Market,
             "settings" => Self::Settings,
             _ => Self::Allocation,
@@ -44,6 +47,7 @@ impl Page {
     pub fn key(self) -> &'static str {
         match self {
             Self::Allocation => "allocation",
+            Self::Performance => "returns",
             Self::Market => "market",
             Self::Settings => "settings",
         }
@@ -52,6 +56,7 @@ impl Page {
     pub fn label(self) -> &'static str {
         match self {
             Self::Allocation => "资产配置",
+            Self::Performance => "收益分析",
             Self::Market => "行情走势",
             Self::Settings => "设置",
         }
@@ -60,6 +65,7 @@ impl Page {
     pub fn icon(self) -> widgets::NavIcon {
         match self {
             Self::Allocation => widgets::NavIcon::Allocation,
+            Self::Performance => widgets::NavIcon::Performance,
             Self::Market => widgets::NavIcon::Market,
             Self::Settings => widgets::NavIcon::Settings,
         }
@@ -1502,7 +1508,12 @@ impl App {
                 ui.add_space(4.0);
                 ui.scope(|ui| {
                     ui.spacing_mut().item_spacing.y = 4.0;
-                    for page in [Page::Allocation, Page::Market, Page::Settings] {
+                    for page in [
+                        Page::Allocation,
+                        Page::Performance,
+                        Page::Market,
+                        Page::Settings,
+                    ] {
                         let active = self.page == page;
                         if widgets::nav_item(ui, palette, page.label(), page.icon(), active)
                             .clicked()
@@ -1584,6 +1595,7 @@ impl App {
                             })
                             .show(ui, |ui| match self.page {
                                 Page::Allocation => ui_allocation::render(self, ui, palette),
+                                Page::Performance => ui_performance::render(self, ui, palette),
                                 Page::Market => ui_market::render(self, ui, palette),
                                 Page::Settings => ui_settings::render(self, ui, palette),
                             });
