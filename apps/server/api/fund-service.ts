@@ -29,7 +29,11 @@ import {
   computeFundPositions,
   inferFundAllocationKey,
   indexNav,
+  isQdiiAssetClass,
+  isUsMarketAssetClass,
+  isUsMarketHoliday,
   nextPlanDate,
+  planBuyConfirmationDate,
   resolvePlanExecutions,
   resolvePendingPlanDates,
   type FundNavPoint,
@@ -62,6 +66,7 @@ function buildPlanHistory(
   transactions: FundTransactionRow[],
   revokedDates: Set<string>,
   pendingOrders: FundPlanPendingOrderRow[],
+  unconfirmedTransactionIds: Set<number>,
 ): { history: FundPlanHistoryEntry[]; historySummary: FundPlanHistorySummary } {
   const executedByScheduled = new Map<string, FundTransactionRow>();
   for (const tx of transactions) {
@@ -91,30 +96,30 @@ function buildPlanHistory(
     const tx = executedByScheduled.get(execution.scheduledDate);
     entries.push(tx
       ? {
-          scheduledDate: execution.scheduledDate,
-          status: "executed",
-          amount: tx.amount,
-          shares: tx.shares,
-          nav: tx.nav,
-          date: tx.date,
-          transactionId: tx.id,
-        }
+        scheduledDate: execution.scheduledDate,
+        status: unconfirmedTransactionIds.has(tx.id) ? "confirming" : "executed",
+        amount: tx.amount,
+        shares: tx.shares,
+        nav: tx.nav,
+        date: tx.date,
+        transactionId: tx.id,
+      }
       : {
-          scheduledDate: execution.scheduledDate,
-          status: revokedDates.has(execution.scheduledDate) ? "revoked" : dueStatus,
-          amount: plan.amount,
-          shares: null,
-          nav: null,
-          date: null,
-          transactionId: null,
-        });
+        scheduledDate: execution.scheduledDate,
+        status: revokedDates.has(execution.scheduledDate) ? "revoked" : dueStatus,
+        amount: plan.amount,
+        shares: null,
+        nav: null,
+        date: null,
+        transactionId: null,
+      });
   }
   for (const [scheduledDate, tx] of executedByScheduled) {
     if (seen.has(scheduledDate)) continue;
     seen.add(scheduledDate);
     entries.push({
       scheduledDate,
-      status: "executed",
+      status: unconfirmedTransactionIds.has(tx.id) ? "confirming" : "executed",
       amount: tx.amount,
       shares: tx.shares,
       nav: tx.nav,
@@ -364,6 +369,13 @@ function transactionLikes(rows: FundTransactionRow[]): FundTransactionLike[] {
   }));
 }
 
+/** 美股 QDII 的定投执行排除 NYSE/Nasdaq 全天休市日；其他基金保持原净值日历。 */
+function planNavByDate(points: FundNavPoint[] | undefined, assetClass: FundAssetClass | undefined): Record<string, number> {
+  const navByDate = indexNav(points ?? []);
+  if (!assetClass || !isUsMarketAssetClass(assetClass)) return navByDate;
+  return Object.fromEntries(Object.entries(navByDate).filter(([date]) => !isUsMarketHoliday(date)));
+}
+
 function zeroFundPosition(fund: FundInfo, navPoint: FundNavPoint | undefined): FundPosition {
   const latestNav = navPoint?.nav ?? fund.latestNav ?? 0;
   const navDate = navPoint?.date ?? fund.navDate ?? "";
@@ -401,6 +413,9 @@ async function applyDuePlansForUser(userId: number, today: string): Promise<numb
   const codes = [...new Set([...planRows.map((row) => row.fundCode), ...pendingRows.map((row) => row.fundCode)])];
   if (!codes.length) return 0;
   const { navByFund } = await navByFundForCodes(codes);
+  const fundRows = await db.select({ code: funds.code, assetClass: funds.assetClass }).from(funds)
+    .where(inArray(funds.code, codes));
+  const fundClassByCode = new Map(fundRows.map((row) => [row.code, row.assetClass as FundAssetClass]));
   const existingRows = await db.select({
     planId: fundTransactions.planId,
     scheduledDate: fundTransactions.scheduledDate,
@@ -419,7 +434,7 @@ async function applyDuePlansForUser(userId: number, today: string): Promise<numb
   const pendingToCleanup: FundPlanPendingOrderRow[] = [];
   for (const order of pendingRows) {
     const key = `${order.planId}|${order.scheduledDate}|buy`;
-    const navByDate = indexNav(navByFund[order.fundCode] ?? []);
+    const navByDate = planNavByDate(navByFund[order.fundCode], fundClassByCode.get(order.fundCode));
     const navDates = Object.keys(navByDate)
       .filter((date) => Number.isFinite(navByDate[date]) && navByDate[date] > 0)
       .sort();
@@ -436,7 +451,8 @@ async function applyDuePlansForUser(userId: number, today: string): Promise<numb
   const toInsert: (typeof fundTransactions.$inferInsert)[] = [];
   const toCreatePending: (typeof fundPlanPendingOrders.$inferInsert)[] = [];
   for (const plan of plans) {
-    const navByDate = indexNav(navByFund[plan.fundCode] ?? []);
+    const assetClass = fundClassByCode.get(plan.fundCode);
+    const navByDate = planNavByDate(navByFund[plan.fundCode], assetClass);
     for (const execution of resolvePlanExecutions(plan, navByDate, today)) {
       const key = `${plan.id}|${execution.scheduledDate}|buy`;
       if (existingKeys.has(key)) continue;
@@ -460,6 +476,7 @@ async function applyDuePlansForUser(userId: number, today: string): Promise<numb
       });
     }
     for (const scheduledDate of resolvePendingPlanDates(plan, navByDate, today)) {
+      if (assetClass && isUsMarketAssetClass(assetClass) && isUsMarketHoliday(scheduledDate)) continue;
       const key = `${plan.id}|${scheduledDate}|buy`;
       if (existingKeys.has(key)) continue;
       existingKeys.add(key);
@@ -593,6 +610,7 @@ export async function getFundDashboard(userId: number): Promise<FundDashboard> {
     : [];
   const { navByFund, updatedAt } = await navByFundForCodes(codes);
   const fundInfos = fundRows.map(fundRowToInfo);
+  const fundClassByCode = new Map(fundRows.map((row) => [row.code, row.assetClass as FundAssetClass]));
   const fundInputs: FundPositionInput[] = fundRows.map((row) => ({
     code: row.code,
     name: row.name,
@@ -602,7 +620,21 @@ export async function getFundDashboard(userId: number): Promise<FundDashboard> {
     company: row.company,
   }));
   const txLikes = transactionLikes(transactionRows);
-  const computedPositions = computeFundPositions(txLikes, fundInputs, navByFund);
+  const unconfirmedPlanTransactionIds = new Set<number>();
+  let confirmingAmount = 0;
+  for (const row of transactionRows) {
+    if (row.source !== "plan" || row.kind !== "buy") continue;
+    const assetClass = fundClassByCode.get(row.fundCode);
+    if (!assetClass || !isQdiiAssetClass(assetClass)) continue;
+    const confirmDate = planBuyConfirmationDate(assetClass, row.date);
+    if (confirmDate && confirmDate > today) {
+      unconfirmedPlanTransactionIds.add(row.id);
+      confirmingAmount += row.amount + row.fee;
+    }
+  }
+  const confirmingCount = unconfirmedPlanTransactionIds.size;
+  const confirmedTxLikes = txLikes.filter((tx) => tx.id === undefined || !unconfirmedPlanTransactionIds.has(tx.id));
+  const computedPositions = computeFundPositions(confirmedTxLikes, fundInputs, navByFund);
   const computedCodes = new Set(computedPositions.map((position) => position.code));
   const positions = [
     ...computedPositions,
@@ -663,7 +695,7 @@ export async function getFundDashboard(userId: number): Promise<FundDashboard> {
     const plan = planRowToPlan(row);
     const fundInfo = fundInfoMap.get(plan.fundCode);
     const planPendingOrders = pendingRows.filter((order) => order.planId === plan.id);
-    const navByDate = indexNav(navByFund[plan.fundCode] ?? []);
+    const navByDate = planNavByDate(navByFund[plan.fundCode], fundInfo?.assetClass);
     const executions = resolvePlanExecutions(plan, navByDate, today);
     const planTransactions = transactionRows.filter((tx) => tx.planId === plan.id && tx.scheduledDate !== null);
     const handledToday = planPendingOrders.some((order) => order.scheduledDate === today)
@@ -675,19 +707,26 @@ export async function getFundDashboard(userId: number): Promise<FundDashboard> {
       planTransactions,
       revokedByPlan.get(plan.id) ?? new Set(),
       planPendingOrders,
+      unconfirmedPlanTransactionIds,
     );
     const lastExecuted = transactionRows
-      .filter((tx) => tx.planId === plan.id)
+      .filter((tx) => tx.planId === plan.id && !unconfirmedPlanTransactionIds.has(tx.id))
       .map((tx) => tx.date)
       .sort()
       .at(-1) ?? null;
+    let nextExecutionDate = nextPlanDate(plan, handledToday ? dateAfter(today) : today);
+    if (nextExecutionDate && fundInfo && isUsMarketAssetClass(fundInfo.assetClass) && plan.frequency === "daily") {
+      while (nextExecutionDate && isUsMarketHoliday(nextExecutionDate)) {
+        nextExecutionDate = nextPlanDate(plan, dateAfter(nextExecutionDate));
+      }
+    }
     return {
       ...plan,
       fundName: fundInfo?.name ?? plan.fundCode,
       assetClass: fundInfo?.assetClass ?? "other",
       pendingCount: historySummary.pendingCount,
       lastExecutedDate: lastExecuted,
-      nextExecutionDate: nextPlanDate(plan, handledToday ? dateAfter(today) : today),
+      nextExecutionDate,
       history,
       historySummary,
     };
@@ -701,6 +740,8 @@ export async function getFundDashboard(userId: number): Promise<FundDashboard> {
     positions,
     plans,
     pendingOrders: pendingRows.map(pendingOrderRowToPendingOrder),
+    confirmingAmount,
+    confirmingCount,
     dcaInvestedAmount,
     transactions: transactionRows.slice(0, 500).map(transactionRowToTransaction),
     total: {

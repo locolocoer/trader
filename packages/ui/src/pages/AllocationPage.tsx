@@ -254,8 +254,12 @@ export function AllocationPage(): JSX.Element {
   const pendingOrders = data.pendingOrders;
   const pendingOrderAmount = pendingOrders.reduce((sum, order) => sum + order.amount, 0);
   const pendingOrderCount = pendingOrders.length;
-  const totalAssets = data.total.marketValue + pendingOrderAmount + (cashAccount?.balance ?? 0);
-  const cumulativeInvested = data.total.totalBuyCost + pendingOrderAmount;
+  const confirmingAmount = data.confirmingAmount;
+  const confirmingCount = data.confirmingCount;
+  const totalPendingAmount = pendingOrderAmount + confirmingAmount;
+  const totalPendingCount = pendingOrderCount + confirmingCount;
+  const totalAssets = data.total.marketValue + totalPendingAmount + (cashAccount?.balance ?? 0);
+  const cumulativeInvested = data.total.totalBuyCost + totalPendingAmount;
   const query = search.trim().toLowerCase();
   const visibleCategories = data.categories
     .map((category) => ({
@@ -268,6 +272,13 @@ export function AllocationPage(): JSX.Element {
   const selectedPendingOrders = selectedCode ? pendingOrders.filter((order) => order.fundCode === selectedCode) : [];
   const selectedPendingAmount = selectedPendingOrders.reduce((sum, order) => sum + order.amount, 0);
   const selectedPlans = selectedPosition ? data.plans.filter((plan) => plan.fundCode === selectedPosition.code) : [];
+  const selectedConfirmingTransactions = selectedPlans.flatMap((plan) =>
+    plan.history.filter((entry) => entry.status === "confirming" && entry.transactionId !== null));
+  const selectedConfirmingTransactionIds = new Set(selectedConfirmingTransactions
+    .map((entry) => entry.transactionId)
+    .filter((id): id is number => id !== null));
+  const selectedPendingTotalCount = selectedPendingOrders.length + selectedConfirmingTransactions.length;
+  const selectedPendingTotalAmount = selectedPendingAmount + selectedConfirmingTransactions.reduce((sum, entry) => sum + entry.amount, 0);
   const selectedTransactions = selectedPosition ? data.transactions.filter((tx) => tx.fundCode === selectedPosition.code) : [];
   const openingTransactions = selectedTransactions.filter((tx) => tx.source === "opening");
   const openingShares = openingTransactions.reduce((sum, tx) => sum + tx.shares, 0);
@@ -299,7 +310,7 @@ export function AllocationPage(): JSX.Element {
           <strong>{formatMoney(totalAssets)}</strong>
           <small>
             基金 {formatMoney(data.total.marketValue)} · 现金 {cashAccount ? formatMoney(cashAccount.balance) : "—"}
-            {pendingOrderAmount > 0 ? ` · 待确认 ${formatMoney(pendingOrderAmount)}` : ""}
+            {totalPendingAmount > 0 ? ` · 待确认 ${formatMoney(totalPendingAmount)}` : ""}
           </small>
         </div>
         <div className="metric-card">
@@ -307,7 +318,7 @@ export function AllocationPage(): JSX.Element {
           <strong>{formatMoney(data.total.costBasis)}</strong>
           <small>
             累计投入 {formatMoney(cumulativeInvested)}
-            {pendingOrderAmount > 0 ? `（含待确认 ${formatMoney(pendingOrderAmount)}）` : ""}
+            {totalPendingAmount > 0 ? `（含待确认 ${formatMoney(totalPendingAmount)}）` : ""}
           </small>
         </div>
         <div className="metric-card">
@@ -328,7 +339,7 @@ export function AllocationPage(): JSX.Element {
           {activePlans.length > 0
             ? `启用 ${activePlans.length} 个计划${nextPlanDate ? ` · 下一次 ${nextPlanDate}` : ""}${pendingTotal > 0 ? ` · 待执行 ${pendingTotal} 期` : ""}`
             : "还没有启用的定投计划；选择基金后在右侧创建。"}
-          {pendingOrderCount > 0 ? ` · 份额待确认 ${pendingOrderCount} 期 ${formatMoney(pendingOrderAmount)}` : ""}
+          {totalPendingCount > 0 ? ` · 份额待确认 ${totalPendingCount} 期 ${formatMoney(totalPendingAmount)}` : ""}
           {data.dcaInvestedAmount > 0 ? ` · 定投累计投入 ${formatMoney(data.dcaInvestedAmount)}` : ""}
         </span>
       </div>
@@ -598,7 +609,9 @@ export function AllocationPage(): JSX.Element {
                                           {entry.status === "executed"
                                             ? `${entry.date ?? "—"}${entry.shares !== null ? ` · ${formatNumber(entry.shares, 4)} 份` : ""}${entry.nav !== null ? ` · 净值 ${formatNumber(entry.nav, 4)}` : ""}`
                                             : entry.status === "confirming"
-                                              ? "已从现金账户扣款，净值公布后确认份额"
+                                              ? (entry.shares !== null || entry.nav !== null
+                                                ? `${entry.date ?? "—"}${entry.shares !== null ? ` · ${formatNumber(entry.shares, 4)} 份` : ""}${entry.nav !== null ? ` · 净值 ${formatNumber(entry.nav, 4)}` : ""}，等待份额确认`
+                                                : "已从现金账户扣款，净值公布后确认份额")
                                               : entry.status === "pending"
                                                 ? "等待自动补记"
                                                 : entry.status === "revoked"
@@ -633,11 +646,11 @@ export function AllocationPage(): JSX.Element {
                       </button>
                     </div>
                   </div>
-                  {selectedPendingOrders.length > 0 && (
+                  {selectedPendingTotalCount > 0 && (
                     <div className="opening-summary pending-summary">
-                      <div><span>份额待确认</span><strong>{selectedPendingOrders.length} 笔</strong></div>
-                      <div><span>待确认金额</span><strong>{formatMoney(selectedPendingAmount)}</strong></div>
-                      <small>已从现金账户扣款，净值公布后自动确认份额</small>
+                      <div><span>份额待确认</span><strong>{selectedPendingTotalCount} 笔</strong></div>
+                      <div><span>待确认金额</span><strong>{formatMoney(selectedPendingTotalAmount)}</strong></div>
+                      <small>已从现金账户扣款，确认份额后自动计入</small>
                     </div>
                   )}
                   {openingTransactions.length > 0 && (
@@ -676,7 +689,11 @@ export function AllocationPage(): JSX.Element {
                               <td className="num">{isOpening ? `成本 ${formatMoney(tx.amount)}` : formatMoney(tx.amount)}</td>
                               <td className="num">{formatNumber(tx.shares, 4)}</td>
                               <td className="num">{formatNumber(tx.nav, 4)}</td>
-                              <td>{isOpening ? "期初持仓" : tx.source === "plan" ? `定投${tx.scheduledDate ? ` ${tx.scheduledDate}` : ""}` : "手动"}{tx.platform ? ` · ${tx.platform}` : ""}</td>
+                              <td>
+                                {isOpening ? "期初持仓" : tx.source === "plan" ? `定投${tx.scheduledDate ? ` ${tx.scheduledDate}` : ""}` : "手动"}
+                                {" "}{selectedConfirmingTransactionIds.has(tx.id) && <span className="tag tag-warn">确认中</span>}
+                                {tx.platform ? ` · ${tx.platform}` : ""}
+                              </td>
                               <td>
                                 <button type="button" className="link-button danger" disabled={busy} onClick={() => setPendingDelete({
                                   kind: "transaction",

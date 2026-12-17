@@ -250,6 +250,9 @@ export type FundDashboard = {
   positions: FundPosition[];
   plans: FundPlanView[];
   pendingOrders: FundPendingOrder[];
+  /** QDII 定投已成交、但份额尚未确认的金额和期数 */
+  confirmingAmount: number;
+  confirmingCount: number;
   /** 全部定投的累计投入，含份额待确认的金额 */
   dcaInvestedAmount: number;
   transactions: FundTransaction[];

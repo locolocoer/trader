@@ -64,6 +64,59 @@ function minDate(first: string, second: string): string {
   return first < second ? first : second;
 }
 
+// NYSE/Nasdaq 全天休市日（不包含仅提前收盘的日期）。用于美股 QDII 的定投执行和份额确认日。
+const US_MARKET_HOLIDAYS = new Set([
+  // 2024
+  "2024-01-01", "2024-01-15", "2024-02-19", "2024-03-29", "2024-05-27",
+  "2024-06-19", "2024-07-04", "2024-09-02", "2024-11-28", "2024-12-25",
+  // 2025
+  "2025-01-01", "2025-01-09", "2025-01-20", "2025-02-17", "2025-04-18",
+  "2025-05-26", "2025-06-19", "2025-07-04", "2025-09-01", "2025-11-27",
+  "2025-12-25",
+  // 2026
+  "2026-01-01", "2026-01-19", "2026-02-16", "2026-04-03", "2026-05-25",
+  "2026-06-19", "2026-07-03", "2026-09-07", "2026-11-26", "2026-12-25",
+  // 2027
+  "2027-01-01", "2027-01-18", "2027-02-15", "2027-03-26", "2027-05-31",
+  "2027-06-18", "2027-07-05", "2027-09-06", "2027-11-25", "2027-12-24",
+  // 2028
+  "2028-01-17", "2028-02-21", "2028-04-14", "2028-05-29", "2028-06-19",
+  "2028-07-04", "2028-09-04", "2028-11-23", "2028-12-25",
+]);
+
+const US_MARKET_ASSET_CLASSES: FundAssetClass[] = ["us_equity_broad", "us_equity_sector", "bond_us"];
+const QDII_ASSET_CLASSES: FundAssetClass[] = ["hk_equity", "us_equity_broad", "us_equity_sector", "global_equity", "bond_us"];
+
+export function isUsMarketHoliday(date: string): boolean {
+  return US_MARKET_HOLIDAYS.has(date);
+}
+
+export function isUsMarketAssetClass(assetClass: FundAssetClass): boolean {
+  return US_MARKET_ASSET_CLASSES.includes(assetClass);
+}
+
+export function isQdiiAssetClass(assetClass: FundAssetClass): boolean {
+  return QDII_ASSET_CLASSES.includes(assetClass);
+}
+
+function addTradingDays(date: string, days: number, isHoliday: (value: string) => boolean): string {
+  let ms = parseDate(date);
+  let remaining = days;
+  while (remaining > 0) {
+    ms += DAY_MS;
+    const candidate = formatDate(ms);
+    if (isoWeekday(candidate) <= 5 && !isHoliday(candidate)) remaining -= 1;
+  }
+  return formatDate(ms);
+}
+
+/** QDII 定投的份额确认日（T+2 个交易日）；A 股基金返回 null，表示按现有即时口径处理。 */
+export function planBuyConfirmationDate(assetClass: FundAssetClass, date: string): string | null {
+  if (!isQdiiAssetClass(assetClass)) return null;
+  if (isUsMarketAssetClass(assetClass)) return addTradingDays(date, 2, isUsMarketHoliday);
+  return addTradingDays(date, 2, () => false);
+}
+
 /** 按基金名称与天天基金类型粗略归类；用户后续可手动改。 */
 export function inferFundAssetClass(name: string, category: string): FundAssetClass {
   const text = `${name} ${category}`;

@@ -4,7 +4,9 @@ import {
   computeFundPositions,
   inferFundAllocationKey,
   inferFundAssetClass,
+  isUsMarketHoliday,
   listPlanScheduledDates,
+  planBuyConfirmationDate,
   resolvePlanExecutions,
   resolvePendingPlanDates,
   type FundTransactionLike,
@@ -31,6 +33,22 @@ describe("基金分类识别", () => {
     expect(inferFundAllocationKey("易方达中债7-10年期国开行债券指数", "bond_cn")).toBe("bond");
     expect(inferFundAllocationKey("易方达天天理财货币A", "cash")).toBe("cash");
     expect(inferFundAllocationKey("某科技主题混合", "cn_equity_sector")).toBe("tech");
+  });
+});
+
+describe("QDII 定投交易日与确认日", () => {
+  it("识别美股全天休市日", () => {
+    expect(isUsMarketHoliday("2026-11-26")).toBe(true);
+    expect(isUsMarketHoliday("2026-11-27")).toBe(false);
+    expect(isUsMarketHoliday("2026-12-25")).toBe(true);
+    expect(isUsMarketHoliday("2028-01-01")).toBe(false);
+  });
+
+  it("QDII 定投按 T+2 交易日确认，A 股基金不延迟", () => {
+    expect(planBuyConfirmationDate("us_equity_broad", "2026-12-15")).toBe("2026-12-17");
+    expect(planBuyConfirmationDate("us_equity_broad", "2026-12-16")).toBe("2026-12-18");
+    expect(planBuyConfirmationDate("us_equity_broad", "2026-12-24")).toBe("2026-12-29");
+    expect(planBuyConfirmationDate("cn_equity_broad", "2026-12-15")).toBeNull();
   });
 });
 
