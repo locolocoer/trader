@@ -7,7 +7,7 @@ import { describePlanFrequency } from "@trader/shared/fund";
 import { useTraderApi } from "../context";
 import { useCashAccount, useFundDashboard } from "../hooks";
 import {
-  formatDateTime, formatMoney, formatNumber, formatPercent, formatSignedMoney, formatWeight, todayShanghai, toneClass,
+  formatDateTime, formatMoney, formatNumber, formatPercent, formatSignedMoney, formatWeight, toneClass,
 } from "../format";
 import { PageHeader } from "../shell";
 import { ConfirmDialog } from "../components/ConfirmDialog";
@@ -273,7 +273,6 @@ export function AllocationPage(): JSX.Element {
   const openingShares = openingTransactions.reduce((sum, tx) => sum + tx.shares, 0);
   const openingCost = openingTransactions.reduce((sum, tx) => sum + tx.amount, 0);
   const openingPlatforms = new Set(openingTransactions.map((tx) => tx.platform?.trim()).filter(Boolean)).size;
-  const today = todayShanghai();
   const selectedLatestPoint = selectedPosition ? data.fundPerformance?.[selectedPosition.code]?.points.at(-1) ?? null : null;
   const planCountByCode = new Map<string, number>();
   for (const plan of data.plans) planCountByCode.set(plan.fundCode, (planCountByCode.get(plan.fundCode) ?? 0) + 1);
@@ -414,7 +413,6 @@ export function AllocationPage(): JSX.Element {
                       ) : category.funds.map((fund) => {
                         const latest = data.fundPerformance?.[fund.code]?.points.at(-1) ?? null;
                         const rowDailyProfit = latest?.dailyProfit ?? null;
-                        const rowIsToday = latest?.date === today;
                         return (
                         <button
                           key={fund.code}
@@ -433,9 +431,7 @@ export function AllocationPage(): JSX.Element {
                             <small className={`tree-fund-today ${rowDailyProfit == null ? "" : toneClass(rowDailyProfit)}`}>
                               {!latest
                                 ? "暂无收益"
-                                : rowIsToday
-                                  ? `今日 ${rowDailyProfit == null ? "—" : formatSignedMoney(rowDailyProfit)}`
-                                  : `净值日 ${latest.date} ${rowDailyProfit == null ? "—" : formatSignedMoney(rowDailyProfit)}`}
+                                : `今日 ${rowDailyProfit == null ? "—" : formatSignedMoney(rowDailyProfit)}`}
                             </small>
                           </span>
                         </button>
@@ -493,7 +489,7 @@ export function AllocationPage(): JSX.Element {
                         <div className="stat-grid">
                           <div className="stat-card"><span>当前市值</span><strong>{formatMoney(selectedPosition.marketValue)}</strong><small>持有份额 {formatNumber(selectedPosition.shares, 2)}</small></div>
                           <div className="stat-card">
-                            <span>{selectedLatestPoint?.date === today ? "今日收益" : "最新净值日收益"}</span>
+                            <span>今日收益</span>
                             <strong className={selectedLatestPoint?.dailyProfit == null ? "" : toneClass(selectedLatestPoint.dailyProfit)}>
                               {selectedLatestPoint?.dailyProfit == null ? "—" : formatSignedMoney(selectedLatestPoint.dailyProfit)}
                             </strong>

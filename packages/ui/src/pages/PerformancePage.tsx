@@ -110,7 +110,6 @@ export function PerformancePage(): JSX.Element {
     ? dailyProfitValues.reduce((sum, point) => sum + (point.dailyProfit ?? 0), 0)
     : null;
   const partialProfitNote = latestPoints.some((point) => point.dailyProfit === null) ? " · 部分基金暂无收益额" : "";
-  const dailyProfitLabel = latestIsToday ? "当日总收益" : "最新净值日收益";
   const dailyProfitNote = latestPoints.length === 0
     ? "暂无可用收益记录"
     : latestIsToday
@@ -136,7 +135,6 @@ export function PerformancePage(): JSX.Element {
         subtitle={`全部基金合并 · 截至 ${data.asOf}`}
         totalReturnRate={data.total.totalReturn}
         dailyProfit={totalDailyProfit}
-        dailyProfitLabel={dailyProfitLabel}
         dailyProfitNote={dailyProfitNote}
       />
 
@@ -153,7 +151,6 @@ export function PerformancePage(): JSX.Element {
               const hasPosition = Boolean(position && position.totalBuyCost > 0);
               const latest = row.performance?.points.at(-1) ?? null;
               const rowDailyProfit = latest?.dailyProfit ?? null;
-              const rowIsToday = latest?.date === today;
               return (
                 <button
                   type="button"
@@ -176,9 +173,7 @@ export function PerformancePage(): JSX.Element {
                     <small className={`tree-fund-today ${rowDailyProfit == null ? "" : toneClass(rowDailyProfit)}`}>
                       {!latest
                         ? "暂无收益"
-                        : rowIsToday
-                          ? `今日 ${rowDailyProfit == null ? "—" : formatSignedMoney(rowDailyProfit)}`
-                          : `净值日 ${latest.date} ${rowDailyProfit == null ? "—" : formatSignedMoney(rowDailyProfit)}`}
+                        : `今日 ${rowDailyProfit == null ? "—" : formatSignedMoney(rowDailyProfit)}`}
                     </small>
                   </span>
                 </button>
