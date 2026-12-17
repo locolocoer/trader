@@ -1,6 +1,6 @@
 [package]
 name = "nasdaq100-desktop"
-version = "2.17.2"
+version = "2.17.3"
 edition = "2021"
 rust-version = "1.95"
 description = "多资产定投监控台 · Tauri 2 桌面客户端"

@@ -130,7 +130,7 @@ npm run build
 
 ## 桌面端发布
 
-桌面端由 GitHub Actions 使用 Rust stable + Node.js 构建 Tauri 2 应用，并用 NSIS 生成 Windows 安装包。发版时打标签（例如 v2.17.2），同时升级根 `package.json`、`apps/desktop/Cargo.toml` 和 `apps/desktop/ui/package.json` 的版本；CI 会校验这些版本与 tag 一致。
+桌面端由 GitHub Actions 使用 Rust stable + Node.js 构建 Tauri 2 应用，并用 NSIS 生成 Windows 安装包。发版时打标签（例如 v2.17.3），同时升级根 `package.json`、`apps/desktop/Cargo.toml` 和 `apps/desktop/ui/package.json` 的版本；CI 会校验这些版本与 tag 一致。
 
 发布时安装包 `Nasdaq100-Desktop-Setup-<version>.exe` 和 `latest.yml` 会同时上传到 GitHub Release 和阿里云 OSS（`oss://fryappstore/nasdaq100/`）。Rust 客户端直接读取 `https://fryappstore.oss-cn-beijing.aliyuncs.com/nasdaq100/latest.yml`，下载安装包，校验 SHA-512 后静默安装。OSS 目录中 `latest.yml` 固定在根目录，安装包放在 `vX.Y.Z/` 子目录；CI 使用仓库 Secrets 中的 `OSS_ACCESS_KEY_ID` 和 `OSS_ACCESS_KEY_SECRET` 上传。
 
