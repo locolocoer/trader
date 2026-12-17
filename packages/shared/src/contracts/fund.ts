@@ -270,6 +270,14 @@ export type FundDashboard = {
   navUpdatedAt: string | null;
 }
 
+/** 审计页全量数据：交易记录和份额待确认订单，不受 dashboard 的 500 条截断限制。 */
+export type FundAuditReport = {
+  asOf: string;
+  funds: FundInfo[];
+  transactions: FundTransaction[];
+  pendingOrders: FundPendingOrder[];
+};
+
 export const fundResolveInputSchema = z.object({ code: fundCodeSchema });
 
 export const fundAllocationInputSchema = z.object({

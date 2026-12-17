@@ -13,7 +13,7 @@ export function useTraderApi(): TraderApi {
   return api;
 }
 
-export type AppPage = "allocation" | "returns" | "market" | "settings";
+export type AppPage = "allocation" | "returns" | "market" | "audit" | "settings";
 
 const NavigationContext = createContext<(page: AppPage) => void>(() => undefined);
 

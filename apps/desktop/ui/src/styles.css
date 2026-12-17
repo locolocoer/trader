@@ -844,3 +844,29 @@ button { -webkit-tap-highlight-color: transparent; }
 .desktop-update-banner strong { font-size: 14px; }
 .desktop-update-banner span { font-size: 12.5px; color: var(--text-secondary); line-height: 1.5; }
 .desktop-update-banner-actions { display: flex; justify-content: flex-end; gap: 8px; }
+
+/* Audit */
+.audit-filter-grid { display: grid; grid-template-columns: minmax(220px, 1.6fr) minmax(150px, 1fr) repeat(2, minmax(130px, 1fr)); gap: 12px; align-items: end; }
+.audit-table-wrap { max-height: 620px; overflow: auto; }
+.audit-table { min-width: 1040px; border-collapse: separate; border-spacing: 0; }
+.audit-table thead th { position: sticky; top: 0; z-index: 2; padding-top: 4px; padding-bottom: 10px; background: var(--bg-card); border-bottom: 1px solid var(--divider); }
+.audit-table td { vertical-align: top; }
+.audit-table tr.pending-order-row > td { background: var(--warning-soft); }
+.audit-fund { display: flex; flex-direction: column; gap: 2px; }
+.audit-sub { display: block; margin-top: 2px; color: var(--text-muted); font-size: 11px; }
+.audit-snapshot { gap: 14px; }
+.audit-snapshot-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; margin: 0; }
+.audit-snapshot-grid > div { display: flex; flex-direction: column; gap: 3px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-card-soft); min-width: 0; }
+.audit-snapshot-grid dt { color: var(--text-muted); font-size: 11.5px; }
+.audit-snapshot-grid dd { margin: 0; color: var(--text-primary); font-size: 13px; overflow-wrap: anywhere; }
+.audit-json-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.audit-json-head strong { font-size: 14px; }
+.audit-json-head span { color: var(--text-muted); font-size: 11.5px; }
+.audit-json { margin: 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-card-soft); color: var(--text-secondary); font-size: 11.5px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+@media (max-width: 1080px) {
+  .audit-filter-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 620px) {
+  .audit-filter-grid { grid-template-columns: minmax(0, 1fr); }
+  .audit-snapshot-grid { grid-template-columns: minmax(0, 1fr); }
+}

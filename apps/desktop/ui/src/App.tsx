@@ -1,14 +1,14 @@
 import { useEffect, useState, type JSX } from "react";
 import type { SessionUser } from "@trader/shared/api";
 import {
-  AllocationPage, AppShell, LoginScreen, MarketPage, PerformancePage, SettingsPage,
+  AllocationPage, AppShell, AuditPage, LoginScreen, MarketPage, PerformancePage, SettingsPage,
   TraderApiProvider, type AppPage,
 } from "./index";
 import { DesktopUpdatePanel } from "./components/DesktopUpdatePanel";
 import { tauriApi } from "./lib/tauri-client";
 
 const APP_VERSION = __APP_VERSION__;
-const PAGES: AppPage[] = ["allocation", "returns", "market", "settings"];
+const PAGES: AppPage[] = ["allocation", "returns", "market", "audit", "settings"];
 const api = tauriApi;
 
 function readSavedPage(): AppPage {
@@ -80,6 +80,7 @@ export default function App(): JSX.Element {
           {page === "allocation" && <AllocationPage />}
           {page === "returns" && <PerformancePage />}
           {page === "market" && <MarketPage />}
+          {page === "audit" && <AuditPage />}
           {page === "settings" && <SettingsPage user={user} version={`桌面端 ${APP_VERSION}`} updatePanel={<DesktopUpdatePanel />} onLoggedOut={() => { setUser(null); setPage("allocation"); }} />}
         </AppShell>
       </TraderApiProvider>

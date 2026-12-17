@@ -16,6 +16,7 @@ import {
   createFundPlan,
   deleteFundPlan,
   deleteManualFundTransaction,
+  getFundAudit,
   getFundDashboard,
   refreshFundData,
   resetFundPlan,
@@ -26,6 +27,7 @@ import {
 
 export const fundRouter = createRouter({
   dashboard: authedQuery.query(({ ctx }) => getFundDashboard(ctx.user.id)),
+  audit: authedQuery.query(({ ctx }) => getFundAudit(ctx.user.id)),
   resolve: authedQuery
     .input(fundResolveInputSchema)
     .mutation(({ input }) => resolveFund(input.code)),

@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { SessionUser, TraderApi } from "@trader/shared/api";
 import type {
-  FundAllocationKey, FundDashboard, FundInfo, FundManualTransactionInput, FundOpeningPositionInput,
+  FundAllocationKey, FundAuditReport, FundDashboard, FundInfo, FundManualTransactionInput, FundOpeningPositionInput,
   FundOpeningPositionsInput, FundPlanInput, FundPlanView, FundTransaction,
 } from "@trader/shared/contracts/fund";
 import type { CashAccount, CashAccountCalibrateInput } from "@trader/shared/contracts/cash";
@@ -40,6 +40,7 @@ export const tauriApi: TraderApi = {
     await call<void>("api_logout");
   },
   getFundDashboard: () => query<FundDashboard>("fund.dashboard"),
+  getFundAudit: () => query<FundAuditReport>("fund.audit"),
   async resolveFund(code: string): Promise<FundInfo> {
     return mutate<FundInfo>("fund.resolve", { code });
   },

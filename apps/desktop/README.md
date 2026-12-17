@@ -6,7 +6,7 @@
 - 界面：React + Vite，独立放在 `ui/`，构建到 `ui/dist` 后嵌入可执行文件
 - 网络：Rust 侧用 `reqwest` blocking + rustls 调用 `/api/trpc`
 - 登录：Rust 侧调用 `/api/local/login` 换取并保存会话 cookie，不保存口令
-- 页面：资产配置（含基金账本、定投计划、交易流水）、独立收益分析、行情走势、设置
+- 页面：资产配置（含基金账本、定投计划、交易流水）、独立收益分析、行情走势、审计、设置
 - 更新：Rust 读取阿里云 OSS 的 `latest.yml`，校验 SHA-512 后静默安装；设置页和启动后的更新提示可手动触发
 - 打包：Tauri 写入 exe 图标与版本信息；NSIS 生成安装包和 `latest.yml`
 

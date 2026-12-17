@@ -4,6 +4,7 @@ import {
   FUND_ALLOCATION_META,
   FUND_ASSET_CLASS_LABELS,
   type FundAllocationKey,
+  type FundAuditReport,
   type FundAssetClass,
   type FundCategorySummary,
   type FundDashboard,
@@ -716,6 +717,35 @@ export async function getFundDashboard(userId: number): Promise<FundDashboard> {
     performance: { points: performancePoints, summary },
     fundPerformance,
     navUpdatedAt: updatedAt,
+  };
+}
+
+export async function getFundAudit(userId: number): Promise<FundAuditReport> {
+  const db = getDb();
+  const [transactionRows, pendingRows] = await Promise.all([
+    db
+      .select()
+      .from(fundTransactions)
+      .where(eq(fundTransactions.userId, userId))
+      .orderBy(desc(fundTransactions.date), desc(fundTransactions.id)),
+    db
+      .select()
+      .from(fundPlanPendingOrders)
+      .where(eq(fundPlanPendingOrders.userId, userId))
+      .orderBy(desc(fundPlanPendingOrders.scheduledDate), desc(fundPlanPendingOrders.id)),
+  ]);
+  const codes = [...new Set([
+    ...transactionRows.map((row) => row.fundCode),
+    ...pendingRows.map((row) => row.fundCode),
+  ])];
+  const fundRows = codes.length
+    ? await db.select().from(funds).where(inArray(funds.code, codes))
+    : [];
+  return {
+    asOf: shanghaiToday(),
+    funds: fundRows.map(fundRowToInfo),
+    transactions: transactionRows.map(transactionRowToTransaction),
+    pendingOrders: pendingRows.map(pendingOrderRowToPendingOrder),
   };
 }
 
