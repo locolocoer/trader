@@ -102,19 +102,24 @@ export function PerformancePage(): JSX.Element {
   const latestPoints = fundRows
     .map((row) => row.performance?.points.at(-1) ?? null)
     .filter((point): point is NonNullable<typeof point> => point !== null);
-  const referenceDate = latestPoints.reduce((latest, point) => (point.date > latest ? point.date : latest), "");
-  const referencePoints = latestPoints.filter((point) => point.date === referenceDate);
-  const referenceWithProfit = referencePoints.filter((point) => point.dailyProfit !== null);
-  const totalDailyProfit = referenceWithProfit.length > 0
-    ? referenceWithProfit.reduce((sum, point) => sum + (point.dailyProfit ?? 0), 0)
+  const latestDates = [...new Set(latestPoints.map((point) => point.date))].sort();
+  const allLatestSameDate = latestDates.length === 1;
+  const latestIsToday = allLatestSameDate && latestDates[0] === today;
+  const dailyProfitValues = latestPoints.filter((point) => point.dailyProfit !== null);
+  const totalDailyProfit = dailyProfitValues.length > 0
+    ? dailyProfitValues.reduce((sum, point) => sum + (point.dailyProfit ?? 0), 0)
     : null;
-  const referenceIsToday = referenceDate === today;
-  const dailyProfitLabel = referenceIsToday ? "当日总收益" : "最新净值日收益";
+  const partialProfitNote = latestPoints.some((point) => point.dailyProfit === null) ? " · 部分基金暂无收益额" : "";
+  const dailyProfitLabel = latestIsToday ? "当日总收益" : "最新净值日收益";
   const dailyProfitNote = latestPoints.length === 0
     ? "暂无可用收益记录"
-    : referenceWithProfit.length === 0
-      ? `${referenceDate} · 暂无收益额`
-      : `${referenceDate} · 已更新 ${referencePoints.length}/${fundRows.length} 只基金${referencePoints.some((point) => point.dailyProfit === null) ? " · 部分基金暂无收益额" : ""}`;
+    : latestIsToday
+      ? `净值日 ${today} · 已更新 ${latestPoints.length}/${fundRows.length} 只基金${partialProfitNote}`
+      : allLatestSameDate
+        ? `净值日 ${latestDates[0]} · 已更新 ${latestPoints.length}/${fundRows.length} 只基金${partialProfitNote}`
+        : latestDates.length > 0
+          ? `按各基金最新净值日合计 · ${latestDates[0]} 至 ${latestDates[latestDates.length - 1]}${partialProfitNote}`
+          : "暂无可用收益记录";
   const selectFund = (code: string): void => {
     setSelectedCode(code);
     try { window.localStorage.setItem("trader-selected-fund", code); } catch { /* ignore */ }
@@ -147,8 +152,8 @@ export function PerformancePage(): JSX.Element {
               const position = row.position;
               const hasPosition = Boolean(position && position.totalBuyCost > 0);
               const latest = row.performance?.points.at(-1) ?? null;
-              const hasReferenceData = latest?.date === referenceDate;
-              const referenceDailyProfit = hasReferenceData ? latest.dailyProfit : null;
+              const rowDailyProfit = latest?.dailyProfit ?? null;
+              const rowIsToday = latest?.date === today;
               return (
                 <button
                   type="button"
@@ -168,12 +173,12 @@ export function PerformancePage(): JSX.Element {
                     <small className={hasPosition && position ? toneClass(position.totalPnl) : ""}>
                       {hasPosition && position ? formatSignedMoney(position.totalPnl) : "暂无持仓"}
                     </small>
-                    <small className={`tree-fund-today ${referenceDailyProfit == null ? "" : toneClass(referenceDailyProfit)}`}>
+                    <small className={`tree-fund-today ${rowDailyProfit == null ? "" : toneClass(rowDailyProfit)}`}>
                       {!latest
                         ? "暂无收益"
-                        : hasReferenceData
-                          ? `${referenceIsToday ? "今日" : "最新"} ${referenceDailyProfit == null ? "—" : formatSignedMoney(referenceDailyProfit)}`
-                          : `未更新至 ${referenceDate}`}
+                        : rowIsToday
+                          ? `今日 ${rowDailyProfit == null ? "—" : formatSignedMoney(rowDailyProfit)}`
+                          : `净值日 ${latest.date} ${rowDailyProfit == null ? "—" : formatSignedMoney(rowDailyProfit)}`}
                     </small>
                   </span>
                 </button>
