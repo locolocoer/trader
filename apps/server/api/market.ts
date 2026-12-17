@@ -95,8 +95,8 @@ type VolatilityAsset = Exclude<HistoryAsset, IntradayAsset>;
 
 
 const US_TREND_ASSETS = {
-  nasdaq: { symbol: "QQQ", sinaSymbol: "qqq", tencentSymbol: "usQQQ" },
-  sp500: { symbol: "SPY", sinaSymbol: "spy", tencentSymbol: "usSPY" },
+  nasdaq: { symbol: "QQQ", sinaSymbol: "qqq", tencentSymbol: "usQQQ", eastmoneySecid: "105.QQQ" },
+  sp500: { symbol: "SPY", sinaSymbol: "spy", tencentSymbol: "usSPY", eastmoneySecid: "107.SPY" },
 } as const;
 
 const VOLATILITY_ASSETS = {
@@ -650,6 +650,21 @@ async function fetchDividend(): Promise<MarketSeries> {
 }
 
 const marketZonedFormatters = new Map<string, Intl.DateTimeFormat>();
+function marketZonedDateClock(timestamp: number, timeZone: string): { date: string; minutes: number } {
+  let formatter = marketZonedFormatters.get(timeZone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat("en-US", { timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
+    marketZonedFormatters.set(timeZone, formatter);
+  }
+  const parts = Object.fromEntries(formatter.formatToParts(new Date(timestamp))
+    .filter((part) => part.type !== "literal")
+    .map((part) => [part.type, part.value]));
+  return {
+    date: `${parts.year}-${parts.month}-${parts.day}`,
+    minutes: Number(parts.hour) * 60 + Number(parts.minute),
+  };
+}
+
 function exchangeWallClockToUtc(wallClock: number, timeZone: string) {
   let formatter = marketZonedFormatters.get(timeZone);
   if (!formatter) {
@@ -662,6 +677,25 @@ function exchangeWallClockToUtc(wallClock: number, timeZone: string) {
   };
   const initial = wallClock - offsetAt(wallClock);
   return wallClock - offsetAt(initial);
+}
+
+/** 美股日内只保留最新一个常规交易时段（09:30–16:00 ET），剔除盘前、盘后和隔夜数据。 */
+export function filterUsIntradayRegularSession<T extends { date: string; value: number }>(
+  points: T[],
+  timeZone = "America/New_York",
+): T[] {
+  const byDate = new Map<string, T[]>();
+  for (const point of points) {
+    const timestamp = new Date(point.date).getTime();
+    if (!Number.isFinite(timestamp) || !Number.isFinite(point.value)) continue;
+    const clock = marketZonedDateClock(timestamp, timeZone);
+    if (clock.minutes < 570 || clock.minutes > 960) continue;
+    const datePoints = byDate.get(clock.date);
+    if (datePoints) datePoints.push(point);
+    else byDate.set(clock.date, [point]);
+  }
+  const latestDate = [...byDate.keys()].sort().at(-1);
+  return latestDate ? byDate.get(latestDate)! : [];
 }
 
 export function mergeLiveIntradayPoint(
@@ -758,7 +792,10 @@ async function fetchCsi300Intraday(): Promise<IntradayPayload> {
     throw new Error("沪深300日内实时行情为空");
   }
   const points = (intradayJson.result?.data ?? [])
-    .filter((point) => point.m >= "09:30:00")
+    .filter((point) => (
+      (point.m >= "09:30:00" && point.m <= "11:30:00")
+      || (point.m >= "13:00:00" && point.m <= "15:00:00")
+    ))
     .map((point) => ({ date: `${fields[30]}T${point.m}+08:00`, value: Number(point.p) }))
     .filter((point) => Number.isFinite(point.value));
   if (intradayJson.result?.status?.code !== 0 || !points.length) throw new Error("沪深300逐分钟行情为空");
@@ -780,7 +817,65 @@ async function fetchCsi300Intraday(): Promise<IntradayPayload> {
   };
 }
 
-async function fetchUsIntraday(asset: UsTrendAsset): Promise<IntradayPayload> {
+export function parseEastmoneyUsIntraday(payload: unknown): {
+  points: { date: string; value: number }[];
+  previousClose: number;
+} {
+  const root = payload as {
+    data?: {
+      preClose?: unknown;
+      prePrice?: unknown;
+      trends?: unknown;
+    };
+  };
+  const data = root.data;
+  const points = (Array.isArray(data?.trends) ? data.trends : []).flatMap((row) => {
+    if (typeof row !== "string") return [];
+    const [clockText, , priceText] = row.split(",");
+    const match = clockText ? /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})(?::(\d{2}))?$/.exec(clockText) : null;
+    const value = Number(priceText);
+    if (!match || !Number.isFinite(value) || value <= 0) return [];
+    const date = new Date(`${match[1]}T${match[2]}:${match[3] ?? "00"}+08:00`);
+    if (!Number.isFinite(date.getTime())) return [];
+    return [{ date: date.toISOString(), value }];
+  });
+  return { points, previousClose: Number(data?.preClose ?? data?.prePrice) };
+}
+
+async function fetchUsIntradayEastmoney(asset: UsTrendAsset): Promise<IntradayPayload> {
+  const { symbol, eastmoneySecid } = US_TREND_ASSETS[asset];
+  const response = await request(
+    `https://push2his.eastmoney.com/api/qt/stock/trends2/get?secid=${eastmoneySecid}&fields1=f1,f2,f3,f4,f5,f6,f7,f8,f9,f10,f11,f12,f13&fields2=f51,f52,f53,f54,f55,f56,f57,f58&ndays=1&iscr=0`,
+    { Referer: "https://quote.eastmoney.com/", Accept: "application/json" },
+  );
+  const parsed = parseEastmoneyUsIntraday(await response.json());
+  const points = filterUsIntradayRegularSession(parsed.points);
+  const latest = points.at(-1);
+  if (!latest || !Number.isFinite(parsed.previousClose) || parsed.previousClose <= 0) {
+    throw new Error(`${symbol} 东方财富日内分钟行情为空`);
+  }
+  const quoteTime = `${new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/New_York",
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  }).format(new Date(latest.date))} ET`;
+  return {
+    asset,
+    price: latest.value,
+    previousClose: parsed.previousClose,
+    changePercent: (latest.value / parsed.previousClose - 1) * 100,
+    quoteTime,
+    intraday: points,
+    source: "东方财富公开行情",
+    fetchedAt: new Date().toISOString(),
+  };
+}
+
+async function fetchUsIntradayNasdaq(asset: UsTrendAsset): Promise<IntradayPayload> {
   const { symbol } = US_TREND_ASSETS[asset];
   const response = await request(`https://api.nasdaq.com/api/quote/${symbol}/chart?assetclass=etf`, {
     Referer: "https://www.nasdaq.com/",
@@ -810,10 +905,19 @@ async function fetchUsIntraday(asset: UsTrendAsset): Promise<IntradayPayload> {
     previousClose,
     changePercent: (latest.value / previousClose - 1) * 100,
     quoteTime: `${data.timeAsOf} · ${latestRaw.z?.dateTime ?? "最新分钟"}`,
-    intraday: points,
+    intraday: filterUsIntradayRegularSession(points),
     source: "Nasdaq 公开数据",
     fetchedAt: new Date().toISOString(),
   };
+}
+
+async function fetchUsIntraday(asset: UsTrendAsset): Promise<IntradayPayload> {
+  try {
+    return await fetchUsIntradayEastmoney(asset);
+  } catch (error) {
+    log.warn(`${US_TREND_ASSETS[asset].symbol} 东方财富日内行情失败，切换备用源`, { error: String(error) });
+    return fetchUsIntradayNasdaq(asset);
+  }
 }
 
 export async function getIntradaySnapshot(asset: IntradayAsset) {

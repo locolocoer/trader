@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState, type JSX } from "react";
 import type {
-  IntradayPayload, MarketHistory, MarketHistoryAsset, MarketHistoryPoint, MarketIntradayAsset, MarketQuote, MarketQuotes,
+  IntradayPayload, MarketHistory, MarketHistoryAsset, MarketIntradayAsset, MarketQuote, MarketQuotes,
 } from "@trader/shared/contracts/market";
 import { calculateIndicators, explainIndicators } from "@trader/shared/indicators";
 import { useTraderApi } from "../context";
-import { LineChart, type ChartSeries } from "../components/LineChart";
+import { LineChart, type ChartPoint, type ChartSeries } from "../components/LineChart";
 import { formatDateTime, formatNumber, formatPercentPoints } from "../format";
 import { PageHeader } from "../shell";
 
@@ -28,6 +28,69 @@ const RANGES: { key: string; label: string; days: number }[] = [
 ];
 
 const COLORS = { price: "var(--chart-price)", ma20: "var(--chart-ma20)", ma50: "var(--chart-ma50)" };
+
+type IntradayTick = { position: number; label: string };
+
+const INTRADAY_TICKS: Record<"cn" | "us", IntradayTick[]> = {
+  cn: [
+    { position: 0, label: "09:30" },
+    { position: 0.25, label: "10:30" },
+    { position: 0.5, label: "11:30/13:00" },
+    { position: 0.75, label: "14:00" },
+    { position: 1, label: "15:00" },
+  ],
+  us: [
+    { position: 0, label: "09:30" },
+    { position: 90 / 390, label: "11:00" },
+    { position: 180 / 390, label: "12:30" },
+    { position: 270 / 390, label: "14:00" },
+    { position: 360 / 390, label: "15:30" },
+    { position: 1, label: "16:00" },
+  ],
+};
+
+const intradayFormatters = new Map<string, Intl.DateTimeFormat>();
+
+function isUsIntradayAsset(asset: MarketHistoryAsset): boolean {
+  return asset === "nasdaq" || asset === "sp500";
+}
+
+function zonedMinutes(date: string, timeZone: string): number | null {
+  const timestamp = new Date(date).getTime();
+  if (!Number.isFinite(timestamp)) return null;
+  let formatter = intradayFormatters.get(timeZone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat("en-US", { timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+    intradayFormatters.set(timeZone, formatter);
+  }
+  const parts = formatter.formatToParts(new Date(timestamp));
+  const hour = Number(parts.find((part) => part.type === "hour")?.value);
+  const minute = Number(parts.find((part) => part.type === "minute")?.value);
+  if (!Number.isFinite(hour) || !Number.isFinite(minute)) return null;
+  return hour * 60 + minute;
+}
+
+function intradayPosition(asset: MarketHistoryAsset, date: string): number | null {
+  if (isUsIntradayAsset(asset)) {
+    const minutes = zonedMinutes(date, "America/New_York");
+    if (minutes === null) return null;
+    const offset = minutes - 570;
+    return offset >= 0 && offset <= 390 ? offset / 390 : null;
+  }
+  const minutes = zonedMinutes(date, "Asia/Shanghai");
+  if (minutes === null) return null;
+  if (minutes >= 570 && minutes <= 690) return (minutes - 570) / 240;
+  if (minutes >= 780 && minutes <= 900) return (120 + minutes - 780) / 240;
+  return null;
+}
+
+function intradayTicks(asset: MarketHistoryAsset): IntradayTick[] {
+  return isUsIntradayAsset(asset) ? INTRADAY_TICKS.us : INTRADAY_TICKS.cn;
+}
+
+function intradayWindowLabel(asset: MarketHistoryAsset): string {
+  return isUsIntradayAsset(asset) ? "09:30–16:00 ET" : "09:30–11:30 / 13:00–15:00";
+}
 
 const QUOTE_ASSETS: Partial<Record<string, MarketHistoryAsset>> = {
   csi300: "csi300",
@@ -123,10 +186,16 @@ export function MarketPage(): JSX.Element {
 
   const chartSeries = useMemo<ChartSeries[]>(() => {
     if (mode === "intraday" && intraday) {
+      const points: ChartPoint[] = [];
+      for (const point of intraday.intraday) {
+        const position = intradayPosition(asset, point.date);
+        if (position === null) continue;
+        points.push({ label: chartLabel(point.date, false), value: point.value, position });
+      }
       return [{
         name: "price",
         color: COLORS.price,
-        points: intraday.intraday.map((point: MarketHistoryPoint) => ({ label: chartLabel(point.date, false), value: point.value })),
+        points,
       }];
     }
     if (!history) return [];
@@ -145,7 +214,7 @@ export function MarketPage(): JSX.Element {
       );
     }
     return series;
-  }, [history, indicators, intraday, mode, range.days, showMa]);
+  }, [asset, history, indicators, intraday, mode, range.days, showMa]);
 
   const latest = history?.history.at(-1);
   const latestIndicator = indicators.at(-1);
@@ -236,7 +305,7 @@ export function MarketPage(): JSX.Element {
         <div className="market-title">
           <div>
             <h2>{assetMeta.label}</h2>
-            <span>{mode === "intraday" ? "日内分时" : "日线历史"}{mode === "daily" && history ? ` · ${history.symbol} · ${history.source}` : ""}</span>
+            <span>{mode === "intraday" ? `日内分时 · ${intradayWindowLabel(asset)}` : "日线历史"}{mode === "daily" && history ? ` · ${history.symbol} · ${history.source}` : ""}</span>
           </div>
           <div className="market-price">
             <strong>{price.toFixed(2)}</strong>
@@ -281,7 +350,7 @@ export function MarketPage(): JSX.Element {
               <div><span>最新数据点</span><strong>{intradayLast?.date ?? "—"}</strong><small>{intraday.source}</small></div>
             </div>
             <div className="chart-legend"><span><i style={{ background: COLORS.price }} />价格</span><span><i style={{ background: "var(--chart-prev)" }} />昨收</span></div>
-            <LineChart series={chartSeries} height={320} formatValue={(value) => value.toFixed(2)} reference={{ value: intraday.previousClose, label: "昨收", color: "var(--chart-prev)" }} />
+            <LineChart series={chartSeries} height={320} formatValue={(value) => value.toFixed(2)} reference={{ value: intraday.previousClose, label: "昨收", color: "var(--chart-prev)" }} xTicks={intradayTicks(asset)} />
             <div className="market-foot">行情时间 {formatDateTime(intraday.fetchedAt)} · 来源：{intraday.source}</div>
           </>
         ) : null}

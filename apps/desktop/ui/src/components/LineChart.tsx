@@ -3,6 +3,8 @@ import { useEffect, useRef, useState, type JSX, type RefObject } from "react";
 export interface ChartPoint {
   label: string;
   value: number;
+  /** 可选的时间轴位置（0–1）。用于日内固定时间窗；不传则按点位序号等距排列。 */
+  position?: number;
 }
 
 export interface ChartSeries {
@@ -17,6 +19,7 @@ interface LineChartProps {
   formatValue?: (value: number) => string;
   showZero?: boolean;
   reference?: { value: number; label?: string; color?: string };
+  xTicks?: { position: number; label: string }[];
 }
 
 function useWidth(): [RefObject<HTMLDivElement | null>, number] {
@@ -34,7 +37,7 @@ function useWidth(): [RefObject<HTMLDivElement | null>, number] {
   return [ref, width];
 }
 
-export function LineChart({ series, height = 250, formatValue = (value) => value.toFixed(2), showZero = false, reference }: LineChartProps): JSX.Element {
+export function LineChart({ series, height = 250, formatValue = (value) => value.toFixed(2), showZero = false, reference, xTicks }: LineChartProps): JSX.Element {
   const [ref, width] = useWidth();
   const all = series.flatMap((item) => item.points.map((point) => point.value)).filter((value) => Number.isFinite(value));
   if (!all.length) return <div className="chart-empty" ref={ref}>暂无数据</div>;
@@ -57,7 +60,10 @@ export function LineChart({ series, height = 250, formatValue = (value) => value
   const innerW = Math.max(10, width - padL - padR);
   const innerH = Math.max(10, height - padT - padB);
   const maxLen = Math.max(...series.map((item) => item.points.length), 1);
-  const x = (index: number, length: number): number => padL + (length <= 1 ? innerW / 2 : (index / (length - 1)) * innerW);
+  const xAt = (position: number): number => padL + Math.min(1, Math.max(0, position)) * innerW;
+  const x = (index: number, length: number): number => xAt(length <= 1 ? 0.5 : index / (length - 1));
+  const pointX = (point: ChartPoint, index: number, length: number): number =>
+    typeof point.position === "number" ? xAt(point.position) : x(index, length);
   const y = (value: number): number => padT + innerH - ((value - min) / (max - min)) * innerH;
   const base = series.reduce<ChartPoint[]>((acc, item) => (item.points.length > acc.length ? item.points : acc), []);
   const yTicks = Array.from({ length: 5 }, (_, index) => min + ((max - min) * index) / 4);
@@ -72,9 +78,21 @@ export function LineChart({ series, height = 250, formatValue = (value) => value
             <text x={padL - 8} y={y(tick) + 3} textAnchor="end" className="chart-tick">{formatValue(tick)}</text>
           </g>
         ))}
-        {base.map((point, index) => (index % labelEvery === 0 ? (
-          <text key={`${point.label}-${index}`} x={x(index, base.length)} y={height - 8} textAnchor="middle" className="chart-tick">{point.label}</text>
-        ) : null))}
+        {xTicks?.length
+          ? xTicks.map((tick, index) => (
+            <text
+              key={`${tick.label}-${index}`}
+              x={xAt(tick.position)}
+              y={height - 8}
+              textAnchor={tick.position <= 0.001 ? "start" : tick.position >= 0.999 ? "end" : "middle"}
+              className="chart-tick"
+            >
+              {tick.label}
+            </text>
+          ))
+          : base.map((point, index) => (index % labelEvery === 0 ? (
+            <text key={`${point.label}-${index}`} x={x(index, base.length)} y={height - 8} textAnchor="middle" className="chart-tick">{point.label}</text>
+          ) : null))}
         {reference && Number.isFinite(reference.value) && (
           <g>
             <line x1={padL} x2={width - padR} y1={y(reference.value)} y2={y(reference.value)} style={{ stroke: reference.color ?? "var(--chart-prev)" }} strokeDasharray="5 4" strokeWidth={1.2} />
@@ -82,7 +100,7 @@ export function LineChart({ series, height = 250, formatValue = (value) => value
           </g>
         )}
         {series.map((item) => {
-          const points = item.points.map((point, index) => `${x(index, item.points.length)},${y(point.value)}`).join(" ");
+          const points = item.points.map((point, index) => `${pointX(point, index, item.points.length)},${y(point.value)}`).join(" ");
           return <polyline key={item.name} points={points} fill="none" style={{ stroke: item.color }} strokeWidth={1.8} strokeLinejoin="round" strokeLinecap="round" />;
         })}
       </svg>
