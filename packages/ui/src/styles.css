@@ -800,17 +800,16 @@ button { -webkit-tap-highlight-color: transparent; }
 .performance-empty { padding: 34px 16px; border: 1px dashed var(--border); border-radius: 12px; text-align: center; color: var(--text-muted); font-size: 12.5px; line-height: 1.7; }
 .performance-foot { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px 14px; margin-top: 8px; color: var(--text-muted); font-size: 11.5px; }
 .performance-layout { display: grid; grid-template-columns: 330px minmax(0, 1fr); gap: 16px; align-items: start; }
-.performance-funds { padding: 0; overflow: hidden; }
-.performance-funds-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 16px 16px 10px; }
+.performance-funds { padding: 0; overflow: hidden; max-height: 560px; display: flex; flex-direction: column; }
+.performance-funds-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 16px 16px 10px; flex: 0 0 auto; }
 .performance-funds-head strong { font-size: 15px; }
 .performance-funds-head span { color: var(--text-muted); font-size: 12px; text-align: right; }
-.performance-funds-list { display: flex; flex-direction: column; gap: 2px; padding: 0 8px 10px; }
+.performance-funds-list { display: flex; flex-direction: column; gap: 2px; padding: 0 8px 10px; flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .performance-funds-list .tree-fund { flex: 0 0 auto; }
 .performance-fund-detail { min-width: 0; }
 @media (max-width: 1080px) {
   .performance-layout { grid-template-columns: minmax(0, 1fr); }
-  .performance-funds { max-height: 360px; display: flex; flex-direction: column; }
-  .performance-funds-list { overflow-y: auto; min-height: 0; }
+  .performance-funds { max-height: 360px; }
 }
 @media (max-width: 1180px) {
   .performance-stats.has-daily { grid-template-columns: repeat(3, minmax(0, 1fr)); }
