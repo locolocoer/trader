@@ -1,6 +1,6 @@
 {
   "name": "@trader/server",
-  "version": "2.17.1",
+  "version": "2.17.2",
   "private": true,
   "type": "module",
   "description": "统一后端：Hono + tRPC + MariaDB，供 Web 与桌面端共用",
