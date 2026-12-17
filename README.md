@@ -1,16 +1,16 @@
 # Trader
 
-一个后端、一个 Web 端、一个纯 Rust 原生 Windows 桌面端的基金账本 / 定投 / 行情看盘平台。v2 是全新软件：只从空的基金账本开始，旧版数据在升级前独立备份归档，不导入新软件。桌面端已经彻底移除 Electron / Tauri / WebView，界面和运行时全部由 Rust 实现。
+一个后端、一个 Web 端、一个 Tauri 2 Windows 桌面端的基金账本 / 定投 / 行情看盘平台。v2 是全新软件：只从空的基金账本开始，旧版数据在升级前独立备份归档，不导入新软件。桌面端已经移除 Electron；界面由独立前端工程用 HTML/CSS 实现，登录、API、会话和自动更新由 Rust 负责。
 
 ```
                                       ┌──────────────────────────────┐
   Web 浏览器 ── /api/trpc ───────────▶ │  apps/server                 │
-  Rust 桌面端 ── /api/trpc ─────────▶ │  Hono + tRPC + MariaDB       │
+  桌面端（Rust 后端）── /api/trpc ──▶ │  Hono + tRPC + MariaDB       │
                                       └──────────────┬───────────────┘
                                                      │
   Web：React + Vite + packages/ui
-  Desktop：Rust 原生 UI（eframe / egui）+ 独立实现的 HTTP 客户端
-  两端只共享后端 API 契约；桌面端不依赖 packages/ui、packages/shared 或浏览器运行时
+  Desktop：Tauri 2 + 独立桌面前端（apps/desktop/ui）+ Rust 后端 / 系统 WebView2
+  两端共享后端 API 与 packages/shared 数据契约；桌面端不引用 packages/ui、apps/web 的页面、路由或状态
 ```
 
 ## 目录
@@ -19,14 +19,15 @@
 | --- | --- |
 | `apps/server` | 统一后端：Hono + tRPC + Drizzle + MariaDB；托管 Web 静态文件、更新基金净值、执行定投计划 |
 | `apps/web` | Web 端：React + Vite；用 HTTP 适配器接入共享界面 |
-| `apps/desktop` | Windows 桌面端：纯 Rust 原生 GUI（eframe / egui + egui_plot）；独立实现的页面、表单、图表、HTTP 客户端与更新器，不含 Electron / WebView |
+| `apps/desktop` | Windows 桌面端：Tauri 2；Rust 后端负责登录、API、会话和更新；独立 React 前端在 `ui/`，由系统 WebView2 渲染 |
+| `apps/desktop/ui` | 桌面端独立界面：侧栏、资产配置、收益分析、行情、设置与抽屉表单；不依赖 `packages/ui` 或 `apps/web` |
 | `packages/ui` | Web 界面：侧边栏外壳、资产配置工作台（含定投管理）、收益分析、行情走势、设置和登录组件 |
 | `packages/shared` | 数据契约（zod）、基金分类/净值/持仓/TWR 计算、图表指标、接口类型 |
 
 ## 功能
 
 - **资产配置**：保留沪深300、纳指100、标普500、标普红利低波50、其他科技、债券基金、黄金、现金八类；每只基金归属一个现有分类，分类下展开具体基金账户。每只基金有自己的份额、成本、最新净值、今日收益额、持仓/已实现/累计收益、定投计划和交易流水。
-- **工作台式交互**：资产配置页左侧是分类与基金树，右侧是选中基金的账本；左侧分类和基金账本内的「定投计划 / 交易流水」默认折叠，点击展开（搜索时自动展开匹配分类）。Web 端用右侧抽屉，Rust 桌面端用原生模态窗口；删除操作使用应用内确认，不再跳转到独立的定投计划页面。
+- **工作台式交互**：资产配置页左侧是分类与基金树，右侧是选中基金的账本；左侧分类和基金账本内的「定投计划 / 交易流水」默认折叠，点击展开（搜索时自动展开匹配分类）。两端统一使用右侧抽屉表单；删除操作使用应用内确认，不跳转到独立的定投计划页面。
 - **定投计划**：按 6 位基金代码设置每期金额和每日/每周/每月频率，选择归属分类；支持开始/结束日期（开始日期可早于今天，已到期期次会按历史净值补记）、平台、备注、启用/停用、编辑、删除和重置。
 - **自动记账与刷新**：后台每 30 分钟刷新基金净值并执行到期计划；已到期但净值尚未公布的期次会先显示为「份额待确认」，提交时从现金账户扣款，净值公布后自动转为正式买入记录，重复执行不会重复扣款或重复买同一期。自动定投是账本记录，不会替你向基金平台下单。基金账本和收益分析页每 60 秒静默刷新一次，窗口重新获得焦点时也会刷新。
 - **定投历史**：每只计划可展开历史明细，逐期显示金额、状态（已执行 / 份额待确认 / 待执行 / 未执行 / 已撤销）、实际记账日、成交份额和净值；创建或编辑计划时，开始日期早于今天的到期期次会立即补记，重复保存不会重复入账。
@@ -51,7 +52,7 @@
 
 ## 本地开发
 
-环境：Node.js 22+、Rust stable（Windows 桌面端需要 MSVC 工具链）、Windows/Linux。数据库可用 MariaDB 11。Web 和 Rust 桌面端默认共用线上后端。
+环境：Node.js 22+、Rust stable（Windows 桌面端需要 MSVC 工具链）、Windows/Linux。数据库可用 MariaDB 11。桌面端运行时需要系统 WebView2 Runtime（Windows 10/11 通常已自带）。Web 和桌面端默认共用线上后端。
 
 ```bash
 npm install
@@ -61,23 +62,23 @@ npm install
 #   mariadb --skip-ssl -h 127.0.0.1 -P 3307 -u app -papp_local_pw nasdaq100 < apps/server/db/local-schema.sql
 npm run dev          # 后端(3000) + Web(5173，/api 代理到后端)
 
-npm run dev:desktop  # cargo run 启动 Rust 原生桌面端（默认连线上后端）
+npm run dev:desktop  # 构建桌面前端 + 启动 Tauri 应用（默认连线上后端）
 # 桌面端联调本地后端：
 #   PowerShell: $env:TRADER_API_BASE='http://127.0.0.1:3000'; npm run dev:desktop
 ```
 
-登录方式沿用网站访问口令，Web 与桌面端共用同一账号和同一份云端数据。桌面端不保存口令，登录后只在本机配置目录保存会话 cookie。
+登录方式沿用网站访问口令，Web 与桌面端共用同一账号和同一份云端数据。桌面端不保存口令，Rust 后端在本机配置目录保存会话 cookie。
 
 ## 测试与构建
 
 ```bash
-npm run typecheck    # shared / ui / server / web 类型检查
+npm run typecheck    # shared / ui / server / web / desktop-ui 类型检查
 npm test             # 后端 vitest（需要本地 MariaDB）
 npm run build        # Web 构建到 apps/server/dist/public，再打包后端
 
 npm run check:desktop    # cargo check
 npm run test:desktop     # cargo test
-npm run build:desktop    # cargo build --release
+npm run build:desktop    # 构建桌面前端 + Tauri release 可执行文件
 npm run package:desktop  # Windows NSIS 安装包和 latest.yml（apps/desktop/dist）
 ```
 
@@ -127,8 +128,8 @@ npm run build
 
 ## 桌面端发布
 
-桌面端由 GitHub Actions 使用 Rust stable 构建原生可执行文件，并用 NSIS 生成 Windows 安装包。发版时打标签（例如 v2.15.0），同时升级根 `package.json` 和 `apps/desktop/Cargo.toml` 的版本；CI 会校验桌面端 Cargo 版本与 tag 一致。
+桌面端由 GitHub Actions 使用 Rust stable + Node.js 构建 Tauri 2 应用，并用 NSIS 生成 Windows 安装包。发版时打标签（例如 v2.15.0），同时升级根 `package.json`、`apps/desktop/Cargo.toml` 和 `apps/desktop/ui/package.json` 的版本；CI 会校验这些版本与 tag 一致。
 
 发布时安装包 `Nasdaq100-Desktop-Setup-<version>.exe` 和 `latest.yml` 会同时上传到 GitHub Release 和阿里云 OSS（`oss://fryappstore/nasdaq100/`）。Rust 客户端直接读取 `https://fryappstore.oss-cn-beijing.aliyuncs.com/nasdaq100/latest.yml`，下载安装包，校验 SHA-512 后静默安装。OSS 目录中 `latest.yml` 固定在根目录，安装包放在 `vX.Y.Z/` 子目录；CI 使用仓库 Secrets 中的 `OSS_ACCESS_KEY_ID` 和 `OSS_ACCESS_KEY_SECRET` 上传。
 
-安装器沿用旧 Electron 客户端的安装目录、可执行文件名和卸载注册键；首次安装 Rust 版本时会清理旧 Electron 运行时文件，之后由 Rust 内置更新器完成升级。桌面端程序图标与版本信息由 `winresource` 在构建时写入 exe。
+安装器沿用旧 Electron 客户端的安装目录、可执行文件名和卸载注册键；首次安装桌面端时会清理旧 Electron 运行时文件，之后由 Rust 内置更新器完成升级。桌面端图标与版本信息由 Tauri 在构建时写入 exe；桌面前端构建到 `apps/desktop/ui/dist` 后嵌入 Tauri 可执行文件。

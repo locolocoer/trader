@@ -71,6 +71,18 @@ jobs:
         with:
           components: rustfmt, clippy
 
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Build frontend for desktop
+        run: npm run build:desktop-ui
+
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@v2
         with:
@@ -97,6 +109,15 @@ jobs:
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install frontend dependencies
+        run: npm ci
+
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@v2
         with:
@@ -117,6 +138,10 @@ jobs:
           $package = Get-Content -Raw -LiteralPath 'package.json' | ConvertFrom-Json
           if ($package.version -ne $tag) {
             throw "根 package.json 版本 $($package.version) 与 tag v$tag 不一致"
+          }
+          $desktopUi = Get-Content -Raw -LiteralPath 'apps/desktop/ui/package.json' | ConvertFrom-Json
+          if ($desktopUi.version -ne $tag) {
+            throw "桌面端前端 package.json 版本 $($desktopUi.version) 与 tag v$tag 不一致"
           }
 
       - name: Install NSIS

@@ -16,6 +16,17 @@ if (-not $Version) {
 }
 
 if (-not $SkipBuild) {
+  $repoRoot = Split-Path -Parent (Split-Path -Parent $appDir)
+  Push-Location $repoRoot
+  try {
+    & npm run build:desktop-ui
+    if ($LASTEXITCODE -ne 0) {
+      throw "npm run build:desktop-ui 失败，退出码 $LASTEXITCODE"
+    }
+  } finally {
+    Pop-Location
+  }
+
   Push-Location $appDir
   try {
     & cargo build --release --manifest-path $manifest

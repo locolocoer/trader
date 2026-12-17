@@ -1,38 +1,30 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod api;
-mod app;
-mod charts;
+mod backend;
 mod config;
-mod format;
-mod forms;
-mod indicators;
 mod models;
-mod theme;
-mod ui_allocation;
-mod ui_forms;
-mod ui_market;
-mod ui_performance;
-mod ui_settings;
 mod update;
-mod widgets;
 
-fn main() -> eframe::Result {
-    let icon = eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png")).ok();
-    let mut viewport = eframe::egui::ViewportBuilder::default()
-        .with_inner_size([1440.0, 900.0])
-        .with_min_inner_size([1180.0, 720.0])
-        .with_title("多资产定投监控台");
-    if let Some(icon) = icon {
-        viewport = viewport.with_icon(icon);
-    }
-    let options = eframe::NativeOptions {
-        viewport,
-        ..Default::default()
-    };
-    eframe::run_native(
-        "多资产定投监控台",
-        options,
-        Box::new(|cc| Ok(Box::new(app::App::new(cc)))),
-    )
+use tauri::Manager;
+
+fn main() {
+    tauri::Builder::default()
+        .setup(|app| {
+            app.manage(backend::BackendState::new());
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            backend::api_session,
+            backend::api_login,
+            backend::api_logout,
+            backend::api_query,
+            backend::api_mutate,
+            backend::open_external,
+            backend::update_check,
+            backend::update_download,
+            backend::update_install,
+        ])
+        .run(tauri::generate_context!())
+        .expect("failed to run 多资产定投监控台");
 }

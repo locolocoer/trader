@@ -1,0 +1,26 @@
+{
+  "name": "@trader/desktop-ui",
+  "version": "2.15.0",
+  "private": true,
+  "type": "module",
+  "description": "多资产定投监控台 · 桌面端独立界面",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "typecheck": "tsc -b"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.13.0",
+    "@trader/shared": "*",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.10.1",
+    "@types/react": "^19.2.5",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^5.1.1",
+    "typescript": "~5.9.3",
+    "vite": "^7.2.4"
+  }
+}

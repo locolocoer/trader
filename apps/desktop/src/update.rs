@@ -41,27 +41,6 @@ pub struct UpdateInfo {
     pub release_date: Option<String>,
 }
 
-#[derive(Debug, Clone)]
-pub enum UpdateEvent {
-    Checking,
-    UpToDate {
-        version: Option<String>,
-    },
-    Available {
-        version: String,
-    },
-    Downloading {
-        version: String,
-        downloaded: u64,
-        total: u64,
-    },
-    Downloaded {
-        version: String,
-        path: PathBuf,
-    },
-    Error(String),
-}
-
 pub fn current_version() -> &'static str {
     env!("CARGO_PKG_VERSION")
 }
@@ -210,34 +189,6 @@ pub fn install_update(path: &Path) -> Result<(), String> {
         .spawn()
         .map(|_| ())
         .map_err(|error| format!("启动更新安装包失败：{error}"))
-}
-
-pub fn check_and_download(current: &str, on_event: &mut dyn FnMut(UpdateEvent)) {
-    on_event(UpdateEvent::Checking);
-    match check_for_update(current) {
-        Ok(None) => on_event(UpdateEvent::UpToDate {
-            version: Some(current.to_owned()),
-        }),
-        Ok(Some(info)) => {
-            on_event(UpdateEvent::Available {
-                version: info.version.clone(),
-            });
-            match download_update(&info, &mut |downloaded, total| {
-                on_event(UpdateEvent::Downloading {
-                    version: info.version.clone(),
-                    downloaded,
-                    total,
-                });
-            }) {
-                Ok(path) => on_event(UpdateEvent::Downloaded {
-                    version: info.version,
-                    path,
-                }),
-                Err(error) => on_event(UpdateEvent::Error(error)),
-            }
-        }
-        Err(error) => on_event(UpdateEvent::Error(error)),
-    }
 }
 
 #[cfg(test)]

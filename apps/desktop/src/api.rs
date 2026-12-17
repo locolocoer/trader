@@ -1,6 +1,4 @@
-use crate::models::{
-    CashAccount, FundDashboard, FundInfo, IntradayPayload, MarketHistory, MarketQuotes, SessionUser,
-};
+use crate::models::SessionUser;
 use reqwest::blocking::Client;
 use reqwest::header::{ACCEPT, CONTENT_TYPE, COOKIE, SET_COOKIE};
 use reqwest::{Method, StatusCode};
@@ -171,44 +169,6 @@ impl ApiClient {
         Ok(())
     }
 
-    pub fn get_dashboard(&self) -> Result<FundDashboard, ApiError> {
-        self.query("fund.dashboard", None)
-    }
-
-    pub fn get_cash(&self) -> Result<CashAccount, ApiError> {
-        self.query("cash.get", None)
-    }
-
-    pub fn refresh_funds(&self) -> Result<FundDashboard, ApiError> {
-        self.mutate_typed("fund.refresh", Value::Null)
-    }
-
-    pub fn resolve_fund(&self, code: &str) -> Result<FundInfo, ApiError> {
-        self.mutate_typed("fund.resolve", json!({ "code": code.trim() }))
-    }
-
-    pub fn get_market_quotes(&self) -> Result<MarketQuotes, ApiError> {
-        self.query("market.quotes", None)
-    }
-
-    pub fn get_market_history(&self, asset: &str) -> Result<MarketHistory, ApiError> {
-        self.query("market.history", Some(json!({ "asset": asset })))
-    }
-
-    pub fn get_market_intraday(&self, asset: &str) -> Result<IntradayPayload, ApiError> {
-        self.query("market.intraday", Some(json!({ "asset": asset })))
-    }
-
-    pub fn mutate_typed<T: DeserializeOwned>(
-        &self,
-        path: &str,
-        input: Value,
-    ) -> Result<T, ApiError> {
-        let value = self.mutate(path, input)?;
-        serde_json::from_value(value)
-            .map_err(|error| ApiError::new(format!("接口数据格式异常：{error}")))
-    }
-
     pub fn mutate(&self, path: &str, input: Value) -> Result<Value, ApiError> {
         self.trpc(Method::POST, path, Some(input))
     }
@@ -319,37 +279,5 @@ mod tests {
         let header = "kimi_sid=abc123; Path=/; HttpOnly; SameSite=Lax";
         let first = header.split(';').next().unwrap().trim().to_owned();
         assert!(first.starts_with("kimi_sid="));
-    }
-
-    #[test]
-    #[ignore = "requires a running local backend"]
-    fn local_api_smoke() {
-        let base =
-            std::env::var("TRADER_API_BASE").unwrap_or_else(|_| "http://127.0.0.1:3000".to_owned());
-        let client = ApiClient::new(base);
-        let user = client.login("local-dev").expect("local login");
-        assert!(!user.union_id.is_empty());
-        let dashboard = client.get_dashboard().expect("dashboard");
-        assert!(!dashboard.funds.is_empty());
-        let cash = client.get_cash().expect("cash");
-        assert!(cash.balance.is_finite());
-        let quotes = client.get_market_quotes().expect("quotes");
-        assert!(!quotes.fetched_at.is_empty());
-        let fund = dashboard.funds.first().expect("at least one fund");
-        let mutation = client
-            .mutate(
-                "fund.setAllocation",
-                json!({ "code": fund.code, "allocationKey": fund.allocation_key }),
-            )
-            .expect("mutation transport");
-        assert_eq!(mutation["ok"], true);
-        println!(
-            "session={} funds={} plans={} cash={} pending={}",
-            user.display_name(),
-            dashboard.funds.len(),
-            dashboard.plans.len(),
-            cash.balance,
-            dashboard.pending_orders.len()
-        );
     }
 }
