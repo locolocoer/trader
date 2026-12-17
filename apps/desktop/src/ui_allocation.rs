@@ -10,6 +10,7 @@ use crate::models::{
     FundInfo, FundPlanView, FundPosition, FundTransaction,
 };
 use crate::theme::{Palette, RichTextExt};
+use crate::ui_performance;
 use crate::widgets;
 use eframe::egui::{self, Align, CornerRadius, FontId, Layout, Margin, RichText, Stroke, Ui, Vec2};
 use serde_json::json;
@@ -229,6 +230,7 @@ pub fn render(app: &mut App, ui: &mut Ui, palette: Palette) {
             render_detail(app, ui, palette, &data);
         });
     });
+    ui_performance::render_embedded(app, ui, palette);
 }
 
 fn render_tree(app: &mut App, ui: &mut Ui, palette: Palette, data: &crate::models::FundDashboard) {

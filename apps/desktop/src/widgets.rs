@@ -707,7 +707,6 @@ pub fn brand_mark(ui: &mut Ui, palette: Palette, size: f32, radius: f32) -> Resp
 #[derive(Debug, Clone, Copy)]
 pub enum NavIcon {
     Allocation,
-    Performance,
     Market,
     Settings,
 }
@@ -915,14 +914,6 @@ fn paint_nav_icon(painter: &egui::Painter, rect: egui::Rect, icon: NavIcon, colo
                 ],
                 stroke,
             );
-        }
-        NavIcon::Performance => {
-            let bottom = rect.bottom() - rect.height() * 0.18;
-            for (x, top) in [(0.25, 0.55), (0.50, 0.32), (0.75, 0.45)] {
-                let px = rect.left() + rect.width() * x;
-                let py = rect.top() + rect.height() * top;
-                painter.line_segment([Pos2::new(px, bottom), Pos2::new(px, py)], stroke);
-            }
         }
         NavIcon::Market => {
             let p = |x: f32, y: f32| {

@@ -6,59 +6,32 @@ use crate::theme::{Palette, RichTextExt};
 use crate::widgets;
 use eframe::egui::{self, Align, Layout, RichText, Ui, Vec2};
 
-pub fn render(app: &mut App, ui: &mut Ui, palette: Palette) {
-    let context = ui.ctx().clone();
+pub fn render_embedded(app: &mut App, ui: &mut Ui, palette: Palette) {
     let Some(data) = app.dashboard.clone() else {
-        widgets::page_header(
-            ui,
-            palette,
-            "PERFORMANCE",
-            "收益分析",
-            "查看全部基金的总收益和总收益曲线，也可以切换任意一只基金查看它自己的收益和曲线。",
-            |_ui| {},
-        );
-        if app.loading_data {
-            widgets::empty_panel(ui, palette, "正在计算收益…", "正在读取基金账本与净值历史。");
-        } else if let Some(error) = &app.data_error {
-            widgets::banner(ui, palette, &format!("收益数据加载失败：{error}"), true);
-            ui.add_space(8.0);
-            if widgets::secondary_button(ui, palette, "重试").clicked() {
-                app.start_refresh(&context);
-            }
-        } else {
-            widgets::empty_panel(
-                ui,
-                palette,
-                "还没有基金账户",
-                "先添加基金、补记期初持仓或设置定投。",
-            );
-        }
         return;
     };
-
-    widgets::page_header(
-        ui,
-        palette,
-        "PERFORMANCE",
-        "收益分析",
-        "查看全部基金的总收益和总收益曲线，也可以切换任意一只基金查看它自己的收益和曲线。",
-        |_ui| {},
-    );
-    if let Some(error) = &app.data_error {
-        widgets::banner(ui, palette, &format!("收益数据刷新失败：{error}"), true);
-        ui.add_space(8.0);
-    }
-
     let fund_rows = sorted_funds(&data);
     if fund_rows.is_empty() {
-        widgets::empty_panel(
-            ui,
-            palette,
-            "还没有基金账户",
-            "先添加基金、补记期初持仓或设置定投。",
-        );
         return;
     }
+    ui.add_space(24.0);
+    ui.separator();
+    ui.add_space(20.0);
+    ui.label(
+        RichText::new("收益分析")
+            .size(18.0)
+            .semibold()
+            .color(palette.text),
+    );
+    ui.add_space(4.0);
+    ui.label(
+        RichText::new(
+            "查看全部基金的总收益和总收益曲线，也可以切换任意一只基金查看它自己的收益和曲线。",
+        )
+        .size(13.0)
+        .color(palette.text_secondary),
+    );
+    ui.add_space(14.0);
     let selected_code = if fund_rows
         .iter()
         .any(|row| row.fund.code == app.selected_fund)
