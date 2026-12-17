@@ -274,8 +274,13 @@ export function AllocationPage(): JSX.Element {
   const openingCost = openingTransactions.reduce((sum, tx) => sum + tx.amount, 0);
   const openingPlatforms = new Set(openingTransactions.map((tx) => tx.platform?.trim()).filter(Boolean)).size;
   const today = todayShanghai();
+  const referenceDate = data.funds.reduce((latestDate, fund) => {
+    const latest = data.fundPerformance?.[fund.code]?.points.at(-1);
+    return latest && latest.date > latestDate ? latest.date : latestDate;
+  }, "");
+  const referenceIsToday = referenceDate === today;
   const selectedLatestPoint = selectedPosition ? data.fundPerformance?.[selectedPosition.code]?.points.at(-1) ?? null : null;
-  const selectedDailyPoint = selectedLatestPoint?.date === today ? selectedLatestPoint : null;
+  const selectedDailyPoint = selectedLatestPoint?.date === referenceDate ? selectedLatestPoint : null;
   const planCountByCode = new Map<string, number>();
   for (const plan of data.plans) planCountByCode.set(plan.fundCode, (planCountByCode.get(plan.fundCode) ?? 0) + 1);
   const activePlans = data.plans.filter((plan) => plan.enabled);
@@ -414,7 +419,8 @@ export function AllocationPage(): JSX.Element {
                         )
                       ) : category.funds.map((fund) => {
                         const latest = data.fundPerformance?.[fund.code]?.points.at(-1) ?? null;
-                        const todayDailyProfit = latest?.date === today ? latest.dailyProfit : null;
+                        const hasReferenceData = latest?.date === referenceDate;
+                        const referenceDailyProfit = hasReferenceData ? latest.dailyProfit : null;
                         return (
                         <button
                           key={fund.code}
@@ -430,8 +436,12 @@ export function AllocationPage(): JSX.Element {
                           <span className="tree-fund-value">
                             <strong>{formatMoney(fund.marketValue)}</strong>
                             <small className={toneClass(fund.totalPnl)}>{formatSignedMoney(fund.totalPnl)}</small>
-                            <small className={`tree-fund-today ${todayDailyProfit == null ? "" : toneClass(todayDailyProfit)}`}>
-                              今日 {todayDailyProfit == null ? "—" : formatSignedMoney(todayDailyProfit)}
+                            <small className={`tree-fund-today ${referenceDailyProfit == null ? "" : toneClass(referenceDailyProfit)}`}>
+                              {!latest
+                                ? "暂无收益"
+                                : hasReferenceData
+                                  ? `${referenceIsToday ? "今日" : "最新"} ${referenceDailyProfit == null ? "—" : formatSignedMoney(referenceDailyProfit)}`
+                                  : `未更新至 ${referenceDate}`}
                             </small>
                           </span>
                         </button>
@@ -489,11 +499,19 @@ export function AllocationPage(): JSX.Element {
                         <div className="stat-grid">
                           <div className="stat-card"><span>当前市值</span><strong>{formatMoney(selectedPosition.marketValue)}</strong><small>持有份额 {formatNumber(selectedPosition.shares, 2)}</small></div>
                           <div className="stat-card">
-                            <span>今日收益</span>
+                            <span>{referenceIsToday ? "今日收益" : "最新净值日收益"}</span>
                             <strong className={selectedDailyPoint?.dailyProfit == null ? "" : toneClass(selectedDailyPoint.dailyProfit)}>
                               {selectedDailyPoint?.dailyProfit == null ? "—" : formatSignedMoney(selectedDailyPoint.dailyProfit)}
                             </strong>
-                            <small>{selectedLatestPoint ? (selectedDailyPoint ? `净值日 ${selectedDailyPoint.date}` : `今日未更新 · 最近 ${selectedLatestPoint.date}`) : "暂无净值变动"}</small>
+                            <small>
+                              {!selectedLatestPoint
+                                ? "暂无净值变动"
+                                : selectedDailyPoint
+                                  ? `净值日 ${selectedDailyPoint.date}`
+                                  : referenceDate
+                                    ? `${referenceIsToday ? "今日未更新" : `未更新至最新净值日 ${referenceDate}`} · 最近 ${selectedLatestPoint.date}`
+                                    : `最近 ${selectedLatestPoint.date}`}
+                            </small>
                           </div>
                           <div className="stat-card"><span>持仓成本</span><strong>{formatMoney(selectedPosition.costBasis)}</strong><small>平均成本 {formatNumber(selectedPosition.avgCost, 4)}</small></div>
                 <div className="stat-card"><span>持仓收益</span><strong className={toneClass(selectedPosition.holdingPnl)}>{formatSignedMoney(selectedPosition.holdingPnl)}</strong><small className={toneClass(selectedPosition.holdingReturn)}>{formatPercent(selectedPosition.holdingReturn)}</small></div>
