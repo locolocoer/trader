@@ -4,6 +4,7 @@ import { getDashboardQuotes, getIntradaySnapshot, getMarketHistory } from "./mar
 import { authRouter } from "./auth-router";
 import { cashRouter } from "./cash-router";
 import { fundRouter } from "./fund-router";
+import { reportRouter } from "./report-router";
 
 export const appRouter = createRouter({
   ping: publicQuery.query(() => ({ ok: true, ts: Date.now() })),
@@ -11,6 +12,7 @@ export const appRouter = createRouter({
   auth: authRouter,
   cash: cashRouter,
   fund: fundRouter,
+  report: reportRouter,
 
   market: createRouter({
     quotes: publicQuery.query(() => getDashboardQuotes()),

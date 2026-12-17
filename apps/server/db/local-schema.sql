@@ -144,3 +144,18 @@ CREATE TABLE IF NOT EXISTS `fund_plan_pending_orders` (
   KEY `fund_pending_fund_idx` (`fund_code`),
   UNIQUE KEY `fund_pending_plan_date_unique` (`plan_id`, `scheduled_date`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `daily_report_logs` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `user_id` bigint unsigned NOT NULL,
+  `report_date` varchar(10) NOT NULL,
+  `recipient` varchar(320) NOT NULL,
+  `kind` varchar(16) NOT NULL,
+  `status` varchar(16) NOT NULL,
+  `message_id` varchar(255) DEFAULT NULL,
+  `error` varchar(500) DEFAULT NULL,
+  `attempted_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `sent_at` timestamp NULL DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `daily_report_user_date_idx` (`user_id`, `report_date`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

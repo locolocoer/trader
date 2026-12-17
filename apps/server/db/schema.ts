@@ -178,3 +178,21 @@ export const cashAccounts = mysqlTable("cash_accounts", {
 ]);
 
 export type CashAccountRow = typeof cashAccounts.$inferSelect;
+
+/** 每日报告的发送尝试记录，用于展示状态和避免同一天重复自动发送。 */
+export const dailyReportLogs = mysqlTable("daily_report_logs", {
+  id: serial("id").primaryKey(),
+  userId: bigint("user_id", { mode: "number", unsigned: true }).notNull(),
+  reportDate: varchar("report_date", { length: 10 }).notNull(),
+  recipient: varchar("recipient", { length: 320 }).notNull(),
+  kind: varchar("kind", { length: 16 }).notNull(),
+  status: varchar("status", { length: 16 }).notNull(),
+  messageId: varchar("message_id", { length: 255 }),
+  error: varchar("error", { length: 500 }),
+  attemptedAt: timestamp("attempted_at").notNull().defaultNow(),
+  sentAt: timestamp("sent_at"),
+}, (table) => [
+  index("daily_report_user_date_idx").on(table.userId, table.reportDate),
+]);
+
+export type DailyReportLogRow = typeof dailyReportLogs.$inferSelect;
