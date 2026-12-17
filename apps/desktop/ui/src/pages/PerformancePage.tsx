@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type JSX } from "react";
 import type { FundPerformanceSeries } from "@trader/shared/contracts/fund";
 import { useAppNavigation, useTraderApi } from "../context";
 import { useFundDashboard } from "../hooks";
-import { formatPercent, formatSignedMoney, toneClass } from "../format";
+import { formatPercent, formatSignedMoney, todayShanghai, toneClass } from "../format";
 import { PageHeader } from "../shell";
 import { PerformancePanel } from "../components/PerformancePanel";
 
@@ -98,18 +98,25 @@ export function PerformancePage(): JSX.Element {
   }
 
   const selectedRow = fundRows.find((row) => row.fund.code === selectedCode) ?? fundRows[0] ?? null;
-  const latestDailyProfits = fundRows
+  const today = todayShanghai();
+  const latestPoints = fundRows
     .map((row) => row.performance?.points.at(-1) ?? null)
-    .filter((point): point is NonNullable<typeof point> => point !== null && point.dailyProfit !== null);
-  const totalDailyProfit = latestDailyProfits.length
-    ? latestDailyProfits.reduce((sum, point) => sum + (point.dailyProfit ?? 0), 0)
+    .filter((point): point is NonNullable<typeof point> => point !== null);
+  const todayPoints = latestPoints.filter((point) => point.date === today);
+  const allToday = latestPoints.length > 0 && todayPoints.length === latestPoints.length;
+  const allHaveDailyProfit = allToday && latestPoints.every((point) => point.dailyProfit !== null);
+  const totalDailyProfit = allHaveDailyProfit
+    ? latestPoints.reduce((sum, point) => sum + (point.dailyProfit ?? 0), 0)
     : null;
-  const dailyProfitDates = [...new Set(latestDailyProfits.map((point) => point.date))].sort();
-  const dailyProfitNote = dailyProfitDates.length === 1
-    ? `净值日 ${dailyProfitDates[0]}`
-    : dailyProfitDates.length > 1
-      ? "按各基金最新净值日合计"
-      : "暂无可用收益记录";
+  const dailyProfitNote = latestPoints.length === 0
+    ? "暂无可用收益记录"
+    : todayPoints.length === 0
+      ? "今日净值未更新"
+      : todayPoints.length < latestPoints.length
+        ? `今日已更新 ${todayPoints.length}/${latestPoints.length} 只基金`
+        : !allHaveDailyProfit
+          ? "今日净值已更新，部分基金暂无收益额"
+          : `净值日 ${today}`;
   const selectFund = (code: string): void => {
     setSelectedCode(code);
     try { window.localStorage.setItem("trader-selected-fund", code); } catch { /* ignore */ }
@@ -141,6 +148,7 @@ export function PerformancePage(): JSX.Element {
               const position = row.position;
               const hasPosition = Boolean(position && position.totalBuyCost > 0);
               const latest = row.performance?.points.at(-1) ?? null;
+              const todayDailyProfit = latest?.date === today ? latest.dailyProfit : null;
               return (
                 <button
                   type="button"
@@ -160,8 +168,8 @@ export function PerformancePage(): JSX.Element {
                     <small className={hasPosition && position ? toneClass(position.totalPnl) : ""}>
                       {hasPosition && position ? formatSignedMoney(position.totalPnl) : "暂无持仓"}
                     </small>
-                    <small className={`tree-fund-today ${latest?.dailyProfit == null ? "" : toneClass(latest.dailyProfit)}`}>
-                      今日 {latest?.dailyProfit == null ? "—" : formatSignedMoney(latest.dailyProfit)}
+                    <small className={`tree-fund-today ${todayDailyProfit == null ? "" : toneClass(todayDailyProfit)}`}>
+                      今日 {todayDailyProfit == null ? "—" : formatSignedMoney(todayDailyProfit)}
                     </small>
                   </span>
                 </button>

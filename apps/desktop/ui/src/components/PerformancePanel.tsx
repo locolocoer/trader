@@ -52,7 +52,7 @@ export function PerformancePanel({ performance, title, subtitle, totalReturnRate
           <div className="stat-card">
             <span>当日总收益</span>
             <strong className={dailyProfit === null ? "" : toneClass(dailyProfit)}>{dailyProfit === null ? "—" : formatSignedMoney(dailyProfit)}</strong>
-            <small>{dailyProfitNote ?? "各基金最新净值日收益合计"}</small>
+            <small>{dailyProfitNote ?? "今日净值日收益合计"}</small>
           </div>
         )}
         <div className="stat-card">
