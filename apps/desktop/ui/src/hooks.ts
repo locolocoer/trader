@@ -3,10 +3,31 @@ import type { TraderApi } from "@trader/shared/api";
 import type { FundBacktestFundOption } from "@trader/shared/contracts/backtest";
 import type { CashAccount } from "@trader/shared/contracts/cash";
 import type { FundAuditReport, FundDashboard } from "@trader/shared/contracts/fund";
+import type {
+  IntradayPayload,
+  MarketHistory,
+  MarketHistoryAsset,
+  MarketIntradayAsset,
+  MarketQuotes,
+} from "@trader/shared/contracts/market";
 import { useCacheScope } from "./context";
 import { readQueryCache, writeQueryCache } from "./query-cache";
 
+const MARKET_QUOTES_TTL_MS = 60_000;
+const MARKET_HISTORY_TTL_MS = 5 * 60_000;
+const MARKET_INTRADAY_TTL_MS = 15_000;
+const MARKET_QUOTES_POLL_MS = 60_000;
+const MARKET_INTRADAY_POLL_MS = 15_000;
+
 type ReloadOptions = { silent?: boolean };
+
+type CachedQueryOptions = {
+  ttlMs?: number;
+  pollMs?: number;
+  scope?: string;
+  ignoreInvalidation?: boolean;
+  enabled?: boolean;
+};
 
 type CachedQueryResult<T> = {
   data: T | null;
@@ -17,23 +38,32 @@ type CachedQueryResult<T> = {
 };
 
 /**
- * 本地缓存 + 后台刷新：新鲜缓存直接使用；过期或写操作淘汰后在后台重新请求。
+ * 本地缓存 + 后台刷新：新鲜缓存直接使用；过期或写操作淘汰后再请求。
  * 页面挂载、聚焦和可见性变化只触发过期检查，不会每次全量拉取。
  */
-function useCachedQuery<T>(name: string, load: () => Promise<T>): CachedQueryResult<T> {
-  const scope = useCacheScope();
-  const initial = useMemo(() => readQueryCache<T>(scope, name), [name, scope]);
+function useCachedQuery<T>(name: string, load: () => Promise<T>, queryOptions: CachedQueryOptions = {}): CachedQueryResult<T> {
+  const contextScope = useCacheScope();
+  const scope = queryOptions.scope ?? contextScope;
+  const enabled = queryOptions.enabled !== false;
+  const ttlMs = queryOptions.ttlMs;
+  const ignoreInvalidation = queryOptions.ignoreInvalidation === true;
+  const readOptions = useMemo(() => ({ ttlMs, ignoreInvalidation }), [ignoreInvalidation, ttlMs]);
+  const initial = useMemo(
+    () => (enabled ? readQueryCache<T>(scope, name, readOptions) : null),
+    [enabled, name, readOptions, scope],
+  );
   const [data, setDataState] = useState<T | null>(initial?.data ?? null);
-  const [loading, setLoading] = useState(() => initial === null);
+  const [loading, setLoading] = useState(() => enabled && initial === null);
   const [error, setError] = useState("");
   const inFlight = useRef(false);
   const requestSeq = useRef(0);
 
   const loadFromServer = useCallback(async (options: ReloadOptions & { force?: boolean } = {}): Promise<void> => {
+    if (!enabled) return;
     const silent = options.silent === true;
     if (!options.force) {
       if (inFlight.current) return;
-      if (readQueryCache<T>(scope, name)?.fresh) return;
+      if (readQueryCache<T>(scope, name, readOptions)?.fresh) return;
     }
     const requestId = requestSeq.current + 1;
     requestSeq.current = requestId;
@@ -57,7 +87,7 @@ function useCachedQuery<T>(name: string, load: () => Promise<T>): CachedQueryRes
         setLoading(false);
       }
     }
-  }, [load, name, scope]);
+  }, [enabled, load, name, readOptions, scope]);
 
   const reload = useCallback(async (options?: ReloadOptions): Promise<void> => {
     await loadFromServer({ force: true, silent: options?.silent });
@@ -69,7 +99,12 @@ function useCachedQuery<T>(name: string, load: () => Promise<T>): CachedQueryRes
   }, [name, scope]);
 
   useEffect(() => {
-    const cached = readQueryCache<T>(scope, name);
+    if (!enabled) {
+      setLoading(false);
+      setError("");
+      return;
+    }
+    const cached = readQueryCache<T>(scope, name, readOptions);
     if (cached) {
       setDataState(cached.data);
       setLoading(false);
@@ -80,7 +115,10 @@ function useCachedQuery<T>(name: string, load: () => Promise<T>): CachedQueryRes
     setError("");
     if (!cached?.fresh) void loadFromServer({ silent: Boolean(cached) });
 
-    const timer = window.setInterval(() => { void loadFromServer({ silent: true }); }, 60_000);
+    const pollMs = queryOptions.pollMs ?? 60_000;
+    const timer = pollMs > 0
+      ? window.setInterval(() => { void loadFromServer({ silent: true }); }, pollMs)
+      : null;
     const refreshOnFocus = (): void => { void loadFromServer({ silent: true }); };
     const refreshOnVisible = (): void => {
       if (document.visibilityState === "visible") void loadFromServer({ silent: true });
@@ -88,11 +126,11 @@ function useCachedQuery<T>(name: string, load: () => Promise<T>): CachedQueryRes
     window.addEventListener("focus", refreshOnFocus);
     document.addEventListener("visibilitychange", refreshOnVisible);
     return () => {
-      window.clearInterval(timer);
+      if (timer !== null) window.clearInterval(timer);
       window.removeEventListener("focus", refreshOnFocus);
       document.removeEventListener("visibilitychange", refreshOnVisible);
     };
-  }, [loadFromServer, name, scope]);
+  }, [enabled, loadFromServer, name, queryOptions.pollMs, readOptions, scope]);
 
   return { data, setData, loading, error, reload };
 }
@@ -122,4 +160,37 @@ export function useCashAccount(api: TraderApi) {
 export function useBacktestFunds(api: TraderApi) {
   const load = useCallback(() => api.getBacktestFunds(), [api]);
   return useCachedQuery<FundBacktestFundOption[]>("backtest.funds", load);
+}
+
+/** 行情是公共数据，多个账号共享本地缓存，不受基金账本写操作失效影响。 */
+export function useMarketQuotes(api: TraderApi) {
+  const load = useCallback(() => api.getMarketQuotes(), [api]);
+  return useCachedQuery<MarketQuotes>("market.quotes", load, {
+    scope: "market",
+    ignoreInvalidation: true,
+    ttlMs: MARKET_QUOTES_TTL_MS,
+    pollMs: MARKET_QUOTES_POLL_MS,
+  });
+}
+
+export function useMarketHistory(api: TraderApi, asset: MarketHistoryAsset, enabled: boolean) {
+  const load = useCallback(() => api.getMarketHistory(asset), [api, asset]);
+  return useCachedQuery<MarketHistory>(`market.history:${asset}`, load, {
+    scope: "market",
+    ignoreInvalidation: true,
+    ttlMs: MARKET_HISTORY_TTL_MS,
+    pollMs: 0,
+    enabled,
+  });
+}
+
+export function useMarketIntraday(api: TraderApi, asset: MarketIntradayAsset, enabled: boolean) {
+  const load = useCallback(() => api.getMarketIntraday(asset), [api, asset]);
+  return useCachedQuery<IntradayPayload>(`market.intraday:${asset}`, load, {
+    scope: "market",
+    ignoreInvalidation: true,
+    ttlMs: MARKET_INTRADAY_TTL_MS,
+    pollMs: MARKET_INTRADAY_POLL_MS,
+    enabled,
+  });
 }

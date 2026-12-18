@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState, type JSX } from "react";
 import type {
-  IntradayPayload, MarketHistory, MarketHistoryAsset, MarketIntradayAsset, MarketQuote, MarketQuotes,
+  MarketHistoryAsset, MarketIntradayAsset, MarketQuote,
 } from "@trader/shared/contracts/market";
 import { calculateIndicators, explainIndicators } from "@trader/shared/indicators";
 import { useTraderApi } from "../context";
+import { useMarketHistory, useMarketIntraday, useMarketQuotes } from "../hooks";
 import { LineChart, type ChartPoint, type ChartSeries } from "../components/LineChart";
 import { formatDateTime, formatNumber, formatPercentPoints } from "../format";
 import { PageHeader } from "../shell";
@@ -107,79 +108,30 @@ function chartLabel(date: string, long: boolean): string {
 
 export function MarketPage(): JSX.Element {
   const api = useTraderApi();
-  const [quotes, setQuotes] = useState<MarketQuotes | null>(null);
-  const [quotesError, setQuotesError] = useState("");
   const [asset, setAsset] = useState<MarketHistoryAsset>("nasdaq");
   const [mode, setMode] = useState<"daily" | "intraday">("daily");
   const [rangeKey, setRangeKey] = useState("1y");
   const [showMa, setShowMa] = useState(true);
-  const [history, setHistory] = useState<MarketHistory | null>(null);
-  const [intraday, setIntraday] = useState<IntradayPayload | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
 
   const assetMeta = ASSETS.find((item) => item.key === asset) ?? ASSETS[0];
   const range = RANGES.find((item) => item.key === rangeKey) ?? RANGES[2];
   const canIntraday = assetMeta.intraday;
 
-  useEffect(() => {
-    let active = true;
-    const loadQuotes = async (): Promise<void> => {
-      try {
-        const data = await api.getMarketQuotes();
-        if (active) {
-          setQuotes(data);
-          setQuotesError("");
-        }
-      } catch (cause) {
-        if (active) setQuotesError(cause instanceof Error ? cause.message : String(cause));
-      }
-    };
-    void loadQuotes();
-    const timer = window.setInterval(() => { void loadQuotes(); }, 60_000);
-    return () => { active = false; window.clearInterval(timer); };
-  }, [api]);
+  const quotesQuery = useMarketQuotes(api);
+  const historyQuery = useMarketHistory(api, asset, mode === "daily");
+  const intradayQuery = useMarketIntraday(api, asset as MarketIntradayAsset, mode === "intraday" && canIntraday);
+  const quotes = quotesQuery.data;
+  const quotesError = quotesQuery.error;
+  const historyData = historyQuery.data;
+  const history = mode === "daily" && historyData?.asset === asset ? historyData : null;
+  const intradayData = intradayQuery.data;
+  const intraday = mode === "intraday" && intradayData?.asset === asset ? intradayData : null;
+  const loading = mode === "intraday" ? intradayQuery.loading : historyQuery.loading;
+  const error = mode === "intraday" ? intradayQuery.error : historyQuery.error;
 
   useEffect(() => {
     if (mode === "intraday" && !canIntraday) setMode("daily");
   }, [canIntraday, mode]);
-
-  useEffect(() => {
-    setHistory(null);
-    setIntraday(null);
-    setError("");
-  }, [asset, mode]);
-
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-    setError("");
-    const load = async (): Promise<void> => {
-      try {
-        if (mode === "intraday") {
-          const data = await api.getMarketIntraday(asset as MarketIntradayAsset);
-          if (active) {
-            setIntraday(data);
-            setHistory(null);
-          }
-        } else {
-          const data = await api.getMarketHistory(asset);
-          if (active) {
-            setHistory(data);
-            setIntraday(null);
-          }
-        }
-      } catch (cause) {
-        if (active) setError(cause instanceof Error ? cause.message : String(cause));
-      } finally {
-        if (active) setLoading(false);
-      }
-    };
-    void load();
-    if (mode !== "intraday") return () => { active = false; };
-    const timer = window.setInterval(() => { void load(); }, 15_000);
-    return () => { active = false; window.clearInterval(timer); };
-  }, [api, asset, mode]);
 
   const indicators = useMemo(() => (history ? calculateIndicators(history.history) : []), [history]);
   const explanation = useMemo(() => explainIndicators(indicators), [indicators]);
@@ -225,19 +177,18 @@ export function MarketPage(): JSX.Element {
     ? Object.entries(quotes.quotes).filter((entry): entry is [string, MarketQuote] => Boolean(entry[1]))
     : [];
 
+  const refreshMarket = (): void => {
+    void quotesQuery.reload();
+    if (mode === "intraday" && canIntraday) void intradayQuery.reload();
+    else void historyQuery.reload();
+  };
+
   const header = (
     <PageHeader
       eyebrow="MARKET"
       title="行情走势"
       subtitle="指数、ETF 与波动率走势；日内行情和日线历史只用于观察，不构成交易建议。"
-      actions={<button type="button" className="btn" onClick={() => {
-        void (mode === "intraday" ? api.getMarketIntraday(asset as MarketIntradayAsset) : api.getMarketHistory(asset))
-          .then((data) => {
-            if (mode === "intraday") setIntraday(data as IntradayPayload);
-            else setHistory(data as MarketHistory);
-          })
-          .catch((cause) => setError(cause instanceof Error ? cause.message : String(cause)));
-      }}>手动刷新</button>}
+      actions={<button type="button" className="btn" onClick={refreshMarket}>手动刷新</button>}
     />
   );
 

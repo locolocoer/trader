@@ -12,6 +12,12 @@ type CacheEnvelope<T> = {
   data: T;
 };
 
+export type QueryCacheReadOptions = {
+  ttlMs?: number;
+  /** 行情数据等公共数据不受基金写操作影响。 */
+  ignoreInvalidation?: boolean;
+};
+
 function getStorage(): Storage | null {
   try {
     if (typeof window === "undefined") return null;
@@ -32,7 +38,7 @@ function getInvalidationVersion(storage: Storage): number {
 }
 
 /** 缓存数据标记；版本变化意味着该条数据已被写操作淘汰。 */
-export function readQueryCache<T>(scope: string, name: string): { data: T; at: number; fresh: boolean } | null {
+export function readQueryCache<T>(scope: string, name: string, options: QueryCacheReadOptions = {}): { data: T; at: number; fresh: boolean } | null {
   const storage = getStorage();
   if (!storage) return null;
   const key = entryKey(scope, name);
@@ -48,8 +54,8 @@ export function readQueryCache<T>(scope: string, name: string): { data: T; at: n
     if (!parsed || typeof parsed.version !== "number" || typeof parsed.at !== "number" || !("data" in parsed)) {
       throw new Error("invalid cache envelope");
     }
-    const fresh = parsed.version === getInvalidationVersion(storage)
-      && Date.now() - parsed.at < QUERY_CACHE_TTL_MS;
+    const fresh = (options.ignoreInvalidation === true || parsed.version === getInvalidationVersion(storage))
+      && Date.now() - parsed.at < (options.ttlMs ?? QUERY_CACHE_TTL_MS);
     return { data: parsed.data as T, at: parsed.at, fresh };
   } catch {
     try {
