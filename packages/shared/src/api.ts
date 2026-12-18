@@ -12,6 +12,7 @@ import type {
 } from "./contracts/fund";
 import type { IntradayPayload, MarketHistory, MarketHistoryAsset, MarketIntradayAsset, MarketQuotes } from "./contracts/market";
 import type { CashAccount, CashAccountCalibrateInput } from "./contracts/cash";
+import type { FundBacktestFundOption, FundBacktestInput, FundBacktestResult } from "./contracts/backtest";
 
 export type SessionUser = {
   id: number;
@@ -45,5 +46,7 @@ export interface TraderApi {
   getMarketQuotes(): Promise<MarketQuotes>;
   getMarketHistory(asset: MarketHistoryAsset): Promise<MarketHistory>;
   getMarketIntraday(asset: MarketIntradayAsset): Promise<IntradayPayload>;
+  getBacktestFunds(): Promise<FundBacktestFundOption[]>;
+  runFundBacktest(input: FundBacktestInput): Promise<FundBacktestResult>;
   openExternal?(url: string): Promise<void> | void;
 }

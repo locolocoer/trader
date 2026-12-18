@@ -2,6 +2,7 @@ import { z } from "zod";
 import { createRouter, publicQuery } from "./middleware";
 import { getDashboardQuotes, getIntradaySnapshot, getMarketHistory } from "./market";
 import { authRouter } from "./auth-router";
+import { backtestRouter } from "./backtest-router";
 import { cashRouter } from "./cash-router";
 import { fundRouter } from "./fund-router";
 import { reportRouter } from "./report-router";
@@ -10,6 +11,7 @@ export const appRouter = createRouter({
   ping: publicQuery.query(() => ({ ok: true, ts: Date.now() })),
 
   auth: authRouter,
+  backtest: backtestRouter,
   cash: cashRouter,
   fund: fundRouter,
   report: reportRouter,

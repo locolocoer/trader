@@ -6,6 +6,7 @@ import type {
   IntradayPayload, MarketHistory, MarketHistoryAsset, MarketIntradayAsset, MarketQuotes,
 } from "@trader/shared/contracts/market";
 import type { CashAccount, CashAccountCalibrateInput } from "@trader/shared/contracts/cash";
+import type { FundBacktestFundOption, FundBacktestInput, FundBacktestResult } from "@trader/shared/contracts/backtest";
 
 class ApiError extends Error {}
 
@@ -103,5 +104,7 @@ export const webApi: TraderApi = {
   getMarketQuotes: () => trpcQuery<MarketQuotes>("market.quotes"),
   getMarketHistory: (asset: MarketHistoryAsset) => trpcQuery<MarketHistory>("market.history", { asset }),
   getMarketIntraday: (asset: MarketIntradayAsset) => trpcQuery<IntradayPayload>("market.intraday", { asset }),
+  getBacktestFunds: () => trpcQuery<FundBacktestFundOption[]>("backtest.funds"),
+  runFundBacktest: (input: FundBacktestInput) => trpcQuery<FundBacktestResult>("backtest.run", input),
   openExternal: (url: string) => { window.open(url, "_blank", "noopener,noreferrer"); },
 };

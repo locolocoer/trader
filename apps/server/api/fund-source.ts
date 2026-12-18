@@ -112,6 +112,20 @@ export async function fetchRecentNav(code: string, assetClass?: FundAssetClass):
 
 export function parsePingzhongData(text: string, assetClass?: FundAssetClass): FundNavSourcePoint[] {
   const points: FundNavSourcePoint[] = [];
+  const cumulativeByDate = new Map<string, number>();
+  const cumulativeTrend = text.match(/var Data_ACWorthTrend\s*=\s*(\[[\s\S]*?\]);/);
+  if (cumulativeTrend) {
+    try {
+      const rows = JSON.parse(cumulativeTrend[1]) as [number, number][];
+      for (const row of rows) {
+        if (!Array.isArray(row) || typeof row[0] !== "number" || typeof row[1] !== "number" || !Number.isFinite(row[1]) || row[1] <= 0) continue;
+        const date = new Date(row[0] + 8 * 3600 * 1000).toISOString().slice(0, 10);
+        cumulativeByDate.set(date, row[1]);
+      }
+    } catch (error) {
+      log.warn("基金累计净值解析失败", { error: String(error) });
+    }
+  }
   const trend = text.match(/var Data_netWorthTrend\s*=\s*(\[[\s\S]*?\]);/);
   if (trend) {
     try {
@@ -120,7 +134,7 @@ export function parsePingzhongData(text: string, assetClass?: FundAssetClass): F
         if (typeof row.x !== "number" || typeof row.y !== "number" || !Number.isFinite(row.y) || row.y <= 0) continue;
         // 天天基金的时间戳是北京时间零点，转成北京时间日期
         const date = new Date(row.x + 8 * 3600 * 1000).toISOString().slice(0, 10);
-        points.push({ date, nav: row.y, changePercent: typeof row.equityReturn === "number" ? row.equityReturn : null });
+        points.push({ date, nav: row.y, cumulativeNav: cumulativeByDate.get(date) ?? null, changePercent: typeof row.equityReturn === "number" ? row.equityReturn : null });
       }
     } catch (error) {
       log.warn("基金净值解析失败", { error: String(error) });

@@ -5,6 +5,7 @@ import type {
   FundOpeningPositionsInput, FundPlanInput, FundPlanView, FundTransaction,
 } from "@trader/shared/contracts/fund";
 import type { CashAccount, CashAccountCalibrateInput } from "@trader/shared/contracts/cash";
+import type { FundBacktestFundOption, FundBacktestInput, FundBacktestResult } from "@trader/shared/contracts/backtest";
 import type {
   IntradayPayload, MarketHistory, MarketHistoryAsset, MarketIntradayAsset, MarketQuotes,
 } from "@trader/shared/contracts/market";
@@ -77,6 +78,8 @@ export const tauriApi: TraderApi = {
   getMarketQuotes: () => query<MarketQuotes>("market.quotes"),
   getMarketHistory: (asset: MarketHistoryAsset) => query<MarketHistory>("market.history", { asset }),
   getMarketIntraday: (asset: MarketIntradayAsset) => query<IntradayPayload>("market.intraday", { asset }),
+  getBacktestFunds: () => query<FundBacktestFundOption[]>("backtest.funds"),
+  runFundBacktest: (input: FundBacktestInput) => query<FundBacktestResult>("backtest.run", input),
   async openExternal(url: string): Promise<void> {
     await call<void>("open_external", { url });
   },

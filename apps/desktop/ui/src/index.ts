@@ -3,6 +3,7 @@ export type { AppPage } from "./context";
 export { AppShell, PageHeader } from "./shell";
 export { LoginScreen } from "./login";
 export { AllocationPage } from "./pages/AllocationPage";
+export { BacktestPage } from "./pages/BacktestPage";
 export { MarketPage } from "./pages/MarketPage";
 export { SettingsPage } from "./pages/SettingsPage";
 export { AuditPage } from "./pages/AuditPage";

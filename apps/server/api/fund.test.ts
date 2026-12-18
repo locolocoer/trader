@@ -188,6 +188,12 @@ describe("净值文件解析", () => {
     expect(points.at(-1)?.nav).toBeCloseTo(4.0666, 8);
   });
 
+  it("合并累计净值序列，供定投回测使用", () => {
+    const text = 'var Data_ACWorthTrend = [[1797177600000,4.8],[1797264000000,4.82]]; var Data_netWorthTrend = [{"x":1797177600000,"y":4.0736,"equityReturn":0.24},{"x":1797264000000,"y":4.0666,"equityReturn":-0.17}];';
+    const points = parsePingzhongData(text, "cn_equity_broad");
+    expect(points.map((point) => point.cumulativeNav)).toEqual([4.8, 4.82]);
+  });
+
   it("货币基金按 1 元净值生成日期序列", () => {
     const text = 'var Data_millionCopiesIncome = [[1797177600000,0.3071],[1797264000000,0.2966]];';
     const points = parsePingzhongData(text, "cash");

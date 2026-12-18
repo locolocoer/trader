@@ -274,7 +274,7 @@ export async function ensureFund(code: string, options: { refreshProfile?: boole
   return upsertFundProfile(profile);
 }
 
-async function insertNavPoints(code: string, points: FundNavSourcePoint[], afterDate?: string): Promise<number> {
+async function insertNavPoints(code: string, points: FundNavSourcePoint[], afterDate?: string, options: { updateExisting?: boolean } = {}): Promise<number> {
   const filtered = points
     .filter((point) => point.date && point.date >= "2014-01-01" && (!afterDate || point.date > afterDate))
     .filter((point) => Number.isFinite(point.nav) && point.nav > 0);
@@ -283,17 +283,54 @@ async function insertNavPoints(code: string, points: FundNavSourcePoint[], after
   let inserted = 0;
   for (let index = 0; index < filtered.length; index += 400) {
     const chunk = filtered.slice(index, index + 400);
-    const result = await db.insert(fundNavHistory).ignore().values(chunk.map((point) => ({
+    const values = chunk.map((point) => ({
       fundCode: code,
       date: point.date,
       nav: point.nav,
       cumulativeNav: point.cumulativeNav ?? null,
       changePercent: point.changePercent ?? null,
       fetchedAt: new Date(),
-    })));
+    }));
+    const result = options.updateExisting
+      ? await db.insert(fundNavHistory).values(values).onDuplicateKeyUpdate({
+        set: {
+          cumulativeNav: sql`COALESCE(${fundNavHistory.cumulativeNav}, VALUES(cumulative_nav))`,
+          changePercent: sql`COALESCE(${fundNavHistory.changePercent}, VALUES(change_percent))`,
+        },
+      })
+      : await db.insert(fundNavHistory).ignore().values(values);
     inserted += (result as unknown as [{ affectedRows?: number }])[0]?.affectedRows ?? chunk.length;
   }
   return inserted;
+}
+
+const cumulativeBackfillInflight = new Map<string, Promise<void>>();
+
+/** 为已有净历史补齐累计净值；新基金首次同步会直接带上累计净值。 */
+export async function ensureCumulativeNavHistory(code: string): Promise<void> {
+  const existing = cumulativeBackfillInflight.get(code);
+  if (existing) return existing;
+  const promise = (async () => {
+    const db = getDb();
+    const [counts] = await db.select({
+      total: sql<number>`count(*)`,
+      missing: sql<number>`sum(case when ${fundNavHistory.cumulativeNav} is null or ${fundNavHistory.cumulativeNav} <= 0 then 1 else 0 end)`,
+    }).from(fundNavHistory).where(eq(fundNavHistory.fundCode, code));
+    const total = Number(counts?.total ?? 0);
+    const missing = Number(counts?.missing ?? 0);
+    if (total > 0 && missing === 0) return;
+    const fund = await ensureFund(code);
+    const points = await fetchFullNavHistory(code, fund.assetClass as FundAssetClass);
+    if (!points.length) return;
+    await insertNavPoints(code, points, undefined, { updateExisting: true });
+    log.info("fund cumulative nav synced", { code, total, missing, fetched: points.length });
+  })();
+  cumulativeBackfillInflight.set(code, promise);
+  try {
+    await promise;
+  } finally {
+    cumulativeBackfillInflight.delete(code);
+  }
 }
 
 /** 同步一只基金净值：首次/有缺口用完整历史，否则只拉最近一页。 */
