@@ -292,6 +292,7 @@ export function AllocationPage(): JSX.Element {
   const openingPlatforms = new Set(openingTransactions.map((tx) => tx.platform?.trim()).filter(Boolean)).size;
   const selectedLatestPoint = selectedPosition ? data.fundPerformance?.[selectedPosition.code]?.points.at(-1) ?? null : null;
   const selectedPerformance = selectedPosition ? data.fundPerformance?.[selectedPosition.code] ?? null : null;
+  const selectedAnnualizedReturn = selectedPerformance?.summary.annualizedReturn ?? null;
   const planCountByCode = new Map<string, number>();
   for (const plan of data.plans) planCountByCode.set(plan.fundCode, (planCountByCode.get(plan.fundCode) ?? 0) + 1);
   const activePlans = data.plans.filter((plan) => plan.enabled);
@@ -360,7 +361,7 @@ export function AllocationPage(): JSX.Element {
         <div className="metric-card">
           <span>时间加权收益 TWR</span>
           <strong className={toneClass(data.performance.summary.cumulativeReturn)}>{formatPercent(data.performance.summary.cumulativeReturn)}</strong>
-          <small>同步时间 {formatDateTime(data.navUpdatedAt)}</small>
+          <small>年化收益率 {data.performance.summary.annualizedReturn === null ? "—" : formatPercent(data.performance.summary.annualizedReturn)} · 同步时间 {formatDateTime(data.navUpdatedAt)}</small>
         </div>
       </div>
 
@@ -369,9 +370,7 @@ export function AllocationPage(): JSX.Element {
           performance={data.performance}
           title="总收益曲线"
           subtitle={`全部基金合并 · 截至 ${data.asOf}`}
-          totalReturnRate={data.total.totalReturn}
-          dailyProfit={totalDailyProfit}
-          dailyProfitNote={totalDailyProfitNote}
+          showStats={false}
         />
       </div>
 
@@ -571,11 +570,9 @@ export function AllocationPage(): JSX.Element {
                     <PerformancePanel
                       performance={selectedPerformance}
                       title="收益曲线"
-                      subtitle={`${selectedPosition.code} · 单只基金累计收益曲线`}
-                      totalReturnRate={selectedPosition.totalReturn}
-                      dailyProfit={selectedLatestPoint?.dailyProfit ?? null}
-                      dailyProfitNote={selectedLatestPoint ? `净值日 ${selectedLatestPoint.date}` : "暂无收益记录"}
+                      subtitle={`${selectedPosition.code} · 单只基金累计收益曲线${selectedAnnualizedReturn === null ? "" : ` · 年化收益率 ${formatPercent(selectedAnnualizedReturn)}`}`}
                       compact
+                      showStats={false}
                     />
                   ) : (
                     <div className="performance-empty">该基金暂无收益曲线数据。</div>

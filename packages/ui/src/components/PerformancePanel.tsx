@@ -3,7 +3,7 @@ import type { FundPerformanceSeries } from "@trader/shared/contracts/fund";
 import { LineChart, type ChartSeries } from "./LineChart";
 import { formatPercent, formatSignedMoney, toneClass } from "../format";
 
-export function PerformancePanel({ performance, title, subtitle, totalReturnRate, dailyProfit, dailyProfitNote, compact = false }: {
+export function PerformancePanel({ performance, title, subtitle, totalReturnRate, dailyProfit, dailyProfitNote, compact = false, showStats = true }: {
   performance: FundPerformanceSeries;
   title: string;
   subtitle?: string;
@@ -11,6 +11,7 @@ export function PerformancePanel({ performance, title, subtitle, totalReturnRate
   dailyProfit?: number | null;
   dailyProfitNote?: string;
   compact?: boolean;
+  showStats?: boolean;
 }): JSX.Element {
   const [metric, setMetric] = useState<"profit" | "return">("profit");
   const points = [...performance.points].sort((a, b) => a.date.localeCompare(b.date));
@@ -47,6 +48,7 @@ export function PerformancePanel({ performance, title, subtitle, totalReturnRate
         </div>
       </div>
 
+      {showStats && (
       <div className={`performance-stats ${dailyProfit !== undefined ? "has-daily" : ""}`}>
         {dailyProfit !== undefined && (
           <div className="stat-card">
@@ -76,6 +78,7 @@ export function PerformancePanel({ performance, title, subtitle, totalReturnRate
           <small>最新收益记录日</small>
         </div>
       </div>
+      )}
 
       {hasCurve ? (
         <>
