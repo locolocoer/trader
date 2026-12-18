@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent, type JSX } from "react";
 import type { FundBacktestFundOption, FundBacktestInput, FundBacktestResult } from "@trader/shared/contracts/backtest";
 import { useAppNavigation, useTraderApi } from "../context";
+import { useBacktestFunds } from "../hooks";
 import { PageHeader } from "../shell";
 import { LineChart, type ChartSeries } from "../components/LineChart";
 import { formatMoney, formatNumber, formatPercent, formatSignedMoney, toneClass } from "../format";
@@ -22,6 +23,8 @@ const WEEKDAY_LABELS: Record<number, string> = {
   6: "周六",
   7: "周日",
 };
+
+const NO_FUNDS: FundBacktestFundOption[] = [];
 
 function readStored(key: string): string | null {
   try {
@@ -167,10 +170,8 @@ function BacktestResultView({ result }: { result: FundBacktestResult }): JSX.Ele
 export function BacktestPage(): JSX.Element {
   const api = useTraderApi();
   const navigate = useAppNavigation();
-  const [funds, setFunds] = useState<FundBacktestFundOption[]>([]);
-  const [loadingFunds, setLoadingFunds] = useState(true);
-  const [fundsError, setFundsError] = useState<string | null>(null);
-  const [reloadToken, setReloadToken] = useState(0);
+  const { data: fundsData, loading: loadingFunds, error: fundsError, reload: reloadFunds } = useBacktestFunds(api);
+  const funds = fundsData ?? NO_FUNDS;
   const [fundCode, setFundCode] = useState("");
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
@@ -183,37 +184,25 @@ export function BacktestPage(): JSX.Element {
   const selectedFund = useMemo(() => funds.find((fund) => fund.code === fundCode) ?? null, [funds, fundCode]);
 
   useEffect(() => {
-    let cancelled = false;
-    setLoadingFunds(true);
-    setFundsError(null);
-    void api.getBacktestFunds()
-      .then((list) => {
-        if (cancelled) return;
-        setFunds(list);
+    if (!funds.length) {
+      if (!loadingFunds) {
+        setFundCode("");
+        setStartDate("");
+        setEndDate("");
         setResult(null);
         setError(null);
-        if (!list.length) {
-          setFundCode("");
-          setStartDate("");
-          setEndDate("");
-          return;
-        }
-        const remembered = readStored("trader-backtest-fund") ?? readStored("trader-selected-fund");
-        const initial = list.find((fund) => fund.code === remembered) ?? list[0];
-        setFundCode(initial.code);
-        setStartDate(defaultStartDate(initial));
-        setEndDate(initial.navEnd);
-      })
-      .catch((reason: unknown) => {
-        if (!cancelled) setFundsError(reason instanceof Error ? reason.message : String(reason));
-      })
-      .finally(() => {
-        if (!cancelled) setLoadingFunds(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [api, reloadToken]);
+      }
+      return;
+    }
+    if (fundCode && funds.some((fund) => fund.code === fundCode)) return;
+    const remembered = readStored("trader-backtest-fund") ?? readStored("trader-selected-fund");
+    const initial = funds.find((fund) => fund.code === remembered) ?? funds[0];
+    setFundCode(initial.code);
+    setStartDate(defaultStartDate(initial));
+    setEndDate(initial.navEnd);
+    setResult(null);
+    setError(null);
+  }, [funds, fundCode, loadingFunds]);
 
   const clearResult = (): void => {
     setResult(null);
@@ -268,14 +257,14 @@ export function BacktestPage(): JSX.Element {
         subtitle="用已保存的历史净值模拟单只基金的定投，不产生真实交易；优先按累计净值（含分红）计算。"
       />
 
-      {loadingFunds ? (
+      {loadingFunds && !funds.length ? (
         <section className="panel loading-panel"><span className="spinner" />正在读取基金历史净值…</section>
-      ) : fundsError ? (
+      ) : fundsError && !funds.length ? (
         <section className="panel empty-panel">
           <div className="empty-icon">!</div>
           <h2>无法加载基金</h2>
           <p>{fundsError}</p>
-          <button type="button" className="btn" onClick={() => setReloadToken((value) => value + 1)}>重试</button>
+          <button type="button" className="btn" onClick={() => void reloadFunds()}>重试</button>
         </section>
       ) : !funds.length ? (
         <section className="panel empty-panel">

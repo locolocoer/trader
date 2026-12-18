@@ -73,7 +73,7 @@ export default function App(): JSX.Element {
 
   return (
     <div className="app">
-      <TraderApiProvider api={webApi}>
+      <TraderApiProvider api={webApi} cacheScope={`user:${user.id}`}>
         <AppShell activePage={page} onNavigate={navigate} user={user} version={APP_VERSION} brand={<WebBrand />}>
           {page === "allocation" && <AllocationPage />}
           {page === "backtest" && <BacktestPage />}
