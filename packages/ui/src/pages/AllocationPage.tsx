@@ -75,7 +75,6 @@ export function AllocationPage(): JSX.Element {
   const [expanded, setExpanded] = useState<Set<FundAllocationKey>>(new Set());
   const [search, setSearch] = useState("");
   const [detailTab, setDetailTab] = useState<"plans" | "transactions" | null>(null);
-  const [fundPerformanceOpen, setFundPerformanceOpen] = useState(false);
   const [drawer, setDrawer] = useState<DrawerState | null>(null);
   const [pendingDelete, setPendingDelete] = useState<DeleteState | null>(null);
   const [notice, setNotice] = useState<NoticeState | null>(null);
@@ -104,10 +103,6 @@ export function AllocationPage(): JSX.Element {
       else window.localStorage.removeItem("trader-selected-fund");
     } catch { /* ignore */ }
   }, [selectedCode]);
-
-  useEffect(() => {
-    setFundPerformanceOpen(false);
-  }, [selectedCode, cashSelected]);
 
   useEffect(() => {
     if (!notice || notice.tone !== "success") return;
@@ -548,37 +543,28 @@ export function AllocationPage(): JSX.Element {
                   <small>{selectedLatestPoint ? `净值日 ${selectedLatestPoint.date}` : "暂无净值变动"}</small>
                 </div>
                 <div className="stat-card"><span>持仓成本</span><strong>{formatMoney(selectedPosition.costBasis)}</strong><small>平均成本 {formatNumber(selectedPosition.avgCost, 4)}</small></div>
-                <button
-                  type="button"
-                  className={`stat-card stat-card-button ${fundPerformanceOpen ? "is-open" : ""}`}
-                  aria-expanded={fundPerformanceOpen}
-                  aria-controls="fund-performance-panel"
-                  title={fundPerformanceOpen ? "收起收益曲线" : "查看收益曲线"}
-                  onClick={() => setFundPerformanceOpen((open) => !open)}
-                >
+                <div className="stat-card">
                   <span>持仓收益</span>
                   <strong className={toneClass(selectedPosition.holdingPnl)}>{formatSignedMoney(selectedPosition.holdingPnl)}</strong>
-                  <small><span className={toneClass(selectedPosition.holdingReturn)}>{formatPercent(selectedPosition.holdingReturn)}</span> · {fundPerformanceOpen ? "收起收益曲线" : "点击查看收益曲线"}</small>
-                </button>
+                  <small className={toneClass(selectedPosition.holdingReturn)}>{formatPercent(selectedPosition.holdingReturn)}</small>
+                </div>
                 <div className="stat-card"><span>已实现收益</span><strong className={toneClass(selectedPosition.realizedPnl)}>{formatSignedMoney(selectedPosition.realizedPnl)}</strong><small>卖出部分累计</small></div>
                 <div className="stat-card"><span>累计收益</span><strong className={toneClass(selectedPosition.totalPnl)}>{formatSignedMoney(selectedPosition.totalPnl)}</strong><small className={toneClass(selectedPosition.totalReturn)}>{formatPercent(selectedPosition.totalReturn)}</small></div>
               </div>
 
-              {fundPerformanceOpen && (
-                <div className="fund-performance-panel" id="fund-performance-panel">
-                  {selectedPerformance ? (
-                    <PerformancePanel
-                      performance={selectedPerformance}
-                      title="收益曲线"
-                      subtitle={`${selectedPosition.code} · 单只基金累计收益曲线${selectedAnnualizedReturn === null ? "" : ` · 年化收益率 ${formatPercent(selectedAnnualizedReturn)}`}`}
-                      compact
-                      showStats={false}
-                    />
-                  ) : (
-                    <div className="performance-empty">该基金暂无收益曲线数据。</div>
-                  )}
-                </div>
-              )}
+              <div className="fund-performance-panel" id="fund-performance-panel">
+                {selectedPerformance ? (
+                  <PerformancePanel
+                    performance={selectedPerformance}
+                    title="收益曲线"
+                    subtitle={`${selectedPosition.code} · 单只基金累计收益曲线${selectedAnnualizedReturn === null ? "" : ` · 年化收益率 ${formatPercent(selectedAnnualizedReturn)}`}`}
+                    compact
+                    showStats={false}
+                  />
+                ) : (
+                  <div className="performance-empty">该基金暂无收益曲线数据。</div>
+                )}
+              </div>
 
               <div className="detail-tabs" aria-label="基金账本">
                 <button type="button" aria-expanded={detailTab === "plans"} aria-controls="fund-detail-plans" className={detailTab === "plans" ? "active" : ""} onClick={() => toggleDetailTab("plans")}>
