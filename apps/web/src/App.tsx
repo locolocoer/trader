@@ -1,13 +1,13 @@
 import { useEffect, useState, type JSX } from "react";
 import type { SessionUser } from "@trader/shared/api";
 import {
-  AllocationPage, AppShell, AuditPage, LoginScreen, MarketPage, PerformancePage, SettingsPage,
+  AllocationPage, AppShell, AuditPage, LoginScreen, MarketPage, SettingsPage,
   TraderApiProvider, type AppPage,
 } from "@trader/ui";
 import { webApi } from "./lib/client";
 
 const APP_VERSION = __APP_VERSION__;
-const PAGES: AppPage[] = ["allocation", "returns", "market", "audit", "settings"];
+const PAGES: AppPage[] = ["allocation", "market", "audit", "settings"];
 
 function readSavedPage(): AppPage {
   try {
@@ -76,7 +76,6 @@ export default function App(): JSX.Element {
       <TraderApiProvider api={webApi}>
         <AppShell activePage={page} onNavigate={navigate} user={user} version={APP_VERSION} brand={<WebBrand />}>
           {page === "allocation" && <AllocationPage />}
-          {page === "returns" && <PerformancePage />}
           {page === "market" && <MarketPage />}
           {page === "audit" && <AuditPage />}
           {page === "settings" && <SettingsPage user={user} version={`Web ${APP_VERSION}`} onLoggedOut={() => { setUser(null); setPage("allocation"); }} />}

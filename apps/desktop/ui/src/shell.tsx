@@ -17,11 +17,6 @@ const NAV: { key: AppPage; label: string; icon: JSX.Element }[] = [
     icon: <Icon><path d="M12 3a9 9 0 1 0 9 9h-9z" /><path d="M12 3v9h9a9 9 0 0 0-9-9z" /></Icon>,
   },
   {
-    key: "returns",
-    label: "收益分析",
-    icon: <Icon><path d="M4 19V5" /><path d="M4 19h16" /><path d="M7 15h.01M11 15h.01M15 15h.01M19 15h.01" /><path d="M7 11l3-3 3 2 5-6" /></Icon>,
-  },
-  {
     key: "market",
     label: "行情走势",
     icon: <Icon><path d="M4 20V4" /><path d="M4 20h16" /><path d="M8 15l3.5-4 3 2.5L19 8" /></Icon>,

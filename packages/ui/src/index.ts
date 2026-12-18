@@ -4,7 +4,6 @@ export { AppShell, PageHeader } from "./shell";
 export { LoginScreen } from "./login";
 export { AllocationPage } from "./pages/AllocationPage";
 export { MarketPage } from "./pages/MarketPage";
-export { PerformancePage } from "./pages/PerformancePage";
 export { SettingsPage } from "./pages/SettingsPage";
 export { AuditPage } from "./pages/AuditPage";
 export { LineChart } from "./components/LineChart";

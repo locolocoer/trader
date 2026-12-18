@@ -7,12 +7,13 @@ import { describePlanFrequency } from "@trader/shared/fund";
 import { useTraderApi } from "../context";
 import { useCashAccount, useFundDashboard } from "../hooks";
 import {
-  formatDateTime, formatMoney, formatNumber, formatPercent, formatSignedMoney, formatWeight, toneClass,
+  formatDateTime, formatMoney, formatNumber, formatPercent, formatSignedMoney, formatWeight, todayShanghai, toneClass,
 } from "../format";
 import { PageHeader } from "../shell";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { CashAccountPanel } from "../components/CashAccountPanel";
 import { FundFlowDrawer } from "../components/FundFlowDrawer";
+import { PerformancePanel } from "../components/PerformancePanel";
 
 type DrawerState =
   | { mode: "addFund"; initialCategory?: FundAllocationKey }
@@ -74,6 +75,7 @@ export function AllocationPage(): JSX.Element {
   const [expanded, setExpanded] = useState<Set<FundAllocationKey>>(new Set());
   const [search, setSearch] = useState("");
   const [detailTab, setDetailTab] = useState<"plans" | "transactions" | null>(null);
+  const [fundPerformanceOpen, setFundPerformanceOpen] = useState(false);
   const [drawer, setDrawer] = useState<DrawerState | null>(null);
   const [pendingDelete, setPendingDelete] = useState<DeleteState | null>(null);
   const [notice, setNotice] = useState<NoticeState | null>(null);
@@ -102,6 +104,10 @@ export function AllocationPage(): JSX.Element {
       else window.localStorage.removeItem("trader-selected-fund");
     } catch { /* ignore */ }
   }, [selectedCode]);
+
+  useEffect(() => {
+    setFundPerformanceOpen(false);
+  }, [selectedCode, cashSelected]);
 
   useEffect(() => {
     if (!notice || notice.tone !== "success") return;
@@ -285,11 +291,31 @@ export function AllocationPage(): JSX.Element {
   const openingCost = openingTransactions.reduce((sum, tx) => sum + tx.amount, 0);
   const openingPlatforms = new Set(openingTransactions.map((tx) => tx.platform?.trim()).filter(Boolean)).size;
   const selectedLatestPoint = selectedPosition ? data.fundPerformance?.[selectedPosition.code]?.points.at(-1) ?? null : null;
+  const selectedPerformance = selectedPosition ? data.fundPerformance?.[selectedPosition.code] ?? null : null;
   const planCountByCode = new Map<string, number>();
   for (const plan of data.plans) planCountByCode.set(plan.fundCode, (planCountByCode.get(plan.fundCode) ?? 0) + 1);
   const activePlans = data.plans.filter((plan) => plan.enabled);
   const pendingTotal = activePlans.reduce((sum, plan) => sum + plan.pendingCount, 0);
   const nextPlanDate = activePlans.map((plan) => plan.nextExecutionDate).filter((value): value is string => Boolean(value)).sort()[0] ?? null;
+  const today = todayShanghai();
+  const latestPoints = data.funds
+    .map((fund) => data.fundPerformance?.[fund.code]?.points.at(-1) ?? null)
+    .filter((point): point is NonNullable<typeof point> => point !== null);
+  const latestDates = [...new Set(latestPoints.map((point) => point.date))].sort();
+  const dailyProfitValues = latestPoints.filter((point) => point.dailyProfit !== null);
+  const totalDailyProfit = dailyProfitValues.length > 0
+    ? dailyProfitValues.reduce((sum, point) => sum + (point.dailyProfit ?? 0), 0)
+    : null;
+  const partialProfitNote = latestPoints.some((point) => point.dailyProfit === null) ? " · 部分基金暂无收益额" : "";
+  const totalDailyProfitNote = latestPoints.length === 0
+    ? "暂无可用收益记录"
+    : latestDates.length === 1 && latestDates[0] === today
+      ? `净值日 ${today} · 已更新 ${latestPoints.length}/${data.funds.length} 只基金${partialProfitNote}`
+      : latestDates.length === 1
+        ? `净值日 ${latestDates[0]} · 已更新 ${latestPoints.length}/${data.funds.length} 只基金${partialProfitNote}`
+        : latestDates.length > 0
+          ? `按各基金最新净值日合计 · ${latestDates[0]} 至 ${latestDates[latestDates.length - 1]}${partialProfitNote}`
+          : "暂无可用收益记录";
 
   return (
     <div className="page">
@@ -304,7 +330,7 @@ export function AllocationPage(): JSX.Element {
         </div>
       )}
 
-      <div className="metric-grid metric-grid-4">
+      <div className="metric-grid metric-grid-5">
         <div className="metric-card">
           <span>总资产额</span>
           <strong>{formatMoney(totalAssets)}</strong>
@@ -312,6 +338,11 @@ export function AllocationPage(): JSX.Element {
             基金 {formatMoney(data.total.marketValue)} · 现金 {cashAccount ? formatMoney(cashAccount.balance) : "—"}
             {totalPendingAmount > 0 ? ` · 待确认 ${formatMoney(totalPendingAmount)}` : ""}
           </small>
+        </div>
+        <div className="metric-card">
+          <span>当日总收益</span>
+          <strong className={totalDailyProfit === null ? "" : toneClass(totalDailyProfit)}>{totalDailyProfit === null ? "—" : formatSignedMoney(totalDailyProfit)}</strong>
+          <small>{totalDailyProfitNote}</small>
         </div>
         <div className="metric-card">
           <span>基金持仓成本</span>
@@ -331,6 +362,17 @@ export function AllocationPage(): JSX.Element {
           <strong className={toneClass(data.performance.summary.cumulativeReturn)}>{formatPercent(data.performance.summary.cumulativeReturn)}</strong>
           <small>同步时间 {formatDateTime(data.navUpdatedAt)}</small>
         </div>
+      </div>
+
+      <div className="allocation-performance">
+        <PerformancePanel
+          performance={data.performance}
+          title="总收益曲线"
+          subtitle={`全部基金合并 · 截至 ${data.asOf}`}
+          totalReturnRate={data.total.totalReturn}
+          dailyProfit={totalDailyProfit}
+          dailyProfitNote={totalDailyProfitNote}
+        />
       </div>
 
       <div className="plan-brief">
@@ -497,20 +539,49 @@ export function AllocationPage(): JSX.Element {
                 <span>数据截至 {data.asOf}</span>
               </div>
 
-                        <div className="stat-grid">
-                          <div className="stat-card"><span>当前市值</span><strong>{formatMoney(selectedPosition.marketValue)}</strong><small>持有份额 {formatNumber(selectedPosition.shares, 2)}</small></div>
-                          <div className="stat-card">
-                            <span>今日收益</span>
-                            <strong className={selectedLatestPoint?.dailyProfit == null ? "" : toneClass(selectedLatestPoint.dailyProfit)}>
-                              {selectedLatestPoint?.dailyProfit == null ? "—" : formatSignedMoney(selectedLatestPoint.dailyProfit)}
-                            </strong>
-                            <small>{selectedLatestPoint ? `净值日 ${selectedLatestPoint.date}` : "暂无净值变动"}</small>
-                          </div>
-                          <div className="stat-card"><span>持仓成本</span><strong>{formatMoney(selectedPosition.costBasis)}</strong><small>平均成本 {formatNumber(selectedPosition.avgCost, 4)}</small></div>
-                <div className="stat-card"><span>持仓收益</span><strong className={toneClass(selectedPosition.holdingPnl)}>{formatSignedMoney(selectedPosition.holdingPnl)}</strong><small className={toneClass(selectedPosition.holdingReturn)}>{formatPercent(selectedPosition.holdingReturn)}</small></div>
+              <div className="stat-grid">
+                <div className="stat-card"><span>当前市值</span><strong>{formatMoney(selectedPosition.marketValue)}</strong><small>持有份额 {formatNumber(selectedPosition.shares, 2)}</small></div>
+                <div className="stat-card">
+                  <span>今日收益</span>
+                  <strong className={selectedLatestPoint?.dailyProfit == null ? "" : toneClass(selectedLatestPoint.dailyProfit)}>
+                    {selectedLatestPoint?.dailyProfit == null ? "—" : formatSignedMoney(selectedLatestPoint.dailyProfit)}
+                  </strong>
+                  <small>{selectedLatestPoint ? `净值日 ${selectedLatestPoint.date}` : "暂无净值变动"}</small>
+                </div>
+                <div className="stat-card"><span>持仓成本</span><strong>{formatMoney(selectedPosition.costBasis)}</strong><small>平均成本 {formatNumber(selectedPosition.avgCost, 4)}</small></div>
+                <button
+                  type="button"
+                  className={`stat-card stat-card-button ${fundPerformanceOpen ? "is-open" : ""}`}
+                  aria-expanded={fundPerformanceOpen}
+                  aria-controls="fund-performance-panel"
+                  title={fundPerformanceOpen ? "收起收益曲线" : "查看收益曲线"}
+                  onClick={() => setFundPerformanceOpen((open) => !open)}
+                >
+                  <span>持仓收益</span>
+                  <strong className={toneClass(selectedPosition.holdingPnl)}>{formatSignedMoney(selectedPosition.holdingPnl)}</strong>
+                  <small><span className={toneClass(selectedPosition.holdingReturn)}>{formatPercent(selectedPosition.holdingReturn)}</span> · {fundPerformanceOpen ? "收起收益曲线" : "点击查看收益曲线"}</small>
+                </button>
                 <div className="stat-card"><span>已实现收益</span><strong className={toneClass(selectedPosition.realizedPnl)}>{formatSignedMoney(selectedPosition.realizedPnl)}</strong><small>卖出部分累计</small></div>
                 <div className="stat-card"><span>累计收益</span><strong className={toneClass(selectedPosition.totalPnl)}>{formatSignedMoney(selectedPosition.totalPnl)}</strong><small className={toneClass(selectedPosition.totalReturn)}>{formatPercent(selectedPosition.totalReturn)}</small></div>
               </div>
+
+              {fundPerformanceOpen && (
+                <div className="fund-performance-panel" id="fund-performance-panel">
+                  {selectedPerformance ? (
+                    <PerformancePanel
+                      performance={selectedPerformance}
+                      title="收益曲线"
+                      subtitle={`${selectedPosition.code} · 单只基金累计收益曲线`}
+                      totalReturnRate={selectedPosition.totalReturn}
+                      dailyProfit={selectedLatestPoint?.dailyProfit ?? null}
+                      dailyProfitNote={selectedLatestPoint ? `净值日 ${selectedLatestPoint.date}` : "暂无收益记录"}
+                      compact
+                    />
+                  ) : (
+                    <div className="performance-empty">该基金暂无收益曲线数据。</div>
+                  )}
+                </div>
+              )}
 
               <div className="detail-tabs" aria-label="基金账本">
                 <button type="button" aria-expanded={detailTab === "plans"} aria-controls="fund-detail-plans" className={detailTab === "plans" ? "active" : ""} onClick={() => toggleDetailTab("plans")}>
