@@ -1,6 +1,6 @@
 {
   "name": "@trader/desktop-ui",
-  "version": "2.19.0",
+  "version": "2.19.1",
   "private": true,
   "type": "module",
   "description": "多资产定投监控台 · 桌面端独立界面",
