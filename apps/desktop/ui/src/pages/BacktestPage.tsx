@@ -302,7 +302,6 @@ export function BacktestPage(): JSX.Element {
                       <option key={fund.code} value={fund.code}>{fund.name}（{fund.code}）</option>
                     ))}
                   </select>
-                  {selectedFund && <small>{selectedFund.category} · {selectedFund.assetClassLabel}</small>}
                 </div>
                 <div className="field">
                   <label htmlFor="backtest-start">开始日期</label>
@@ -368,12 +367,15 @@ export function BacktestPage(): JSX.Element {
                 </div>
               </div>
               <div className="backtest-actions">
+                {selectedFund && (
+                  <div className="backtest-meta">
+                    <span>{selectedFund.category} · {selectedFund.assetClassLabel}</span>
+                    <span>可用净值 {selectedFund.navStart} 至 {selectedFund.navEnd} · {selectedFund.navCount} 个净值日</span>
+                  </div>
+                )}
                 <button type="submit" className="btn primary" disabled={!canRun}>
                   {running ? "回测中…" : "开始回测"}
                 </button>
-                {selectedFund && (
-                  <span className="muted">可用净值 {selectedFund.navStart} 至 {selectedFund.navEnd} · {selectedFund.navCount} 个净值日</span>
-                )}
               </div>
             </form>
           </section>
