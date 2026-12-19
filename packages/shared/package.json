@@ -1,6 +1,6 @@
 {
   "name": "@trader/shared",
-  "version": "2.20.9",
+  "version": "2.20.10",
   "private": true,
   "type": "module",
   "description": "后端、Web、桌面端共用的数据契约与纯计算逻辑",
