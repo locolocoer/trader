@@ -297,7 +297,7 @@ export function AllocationPage(): JSX.Element {
   const latestPoints = data.funds
     .map((fund) => data.fundPerformance?.[fund.code]?.points.at(-1) ?? null)
     .filter((point): point is NonNullable<typeof point> => point !== null);
-  // 当日收益必须和组合曲线使用同一个净值日；不能把各基金不同最新净值日的收益直接相加。
+  // 当日收益与组合曲线统一使用“账户日”：QDII 的净值日收益归到下一交易日。
   const latestPortfolioPoint = data.performance.points.at(-1) ?? null;
   const latestPortfolioDate = latestPortfolioPoint?.date ?? null;
   const latestPortfolioFundCount = latestPortfolioDate
@@ -311,17 +311,17 @@ export function AllocationPage(): JSX.Element {
   const totalDailyProfitNote = latestPortfolioPoint === null
     ? "暂无可用收益记录"
     : latestPortfolioDate === today
-      ? `净值日 ${today} · 已更新 ${latestPortfolioFundCount}/${data.funds.length} 只基金${partialProfitNote}`
-      : `今日净值未更新 · 最近净值日 ${latestPortfolioDate}（${latestPortfolioFundCount}/${data.funds.length} 只基金）${latestPortfolioPoint.dailyProfit === null ? "" : `：${formatSignedMoney(latestPortfolioPoint.dailyProfit)}`}`;
+      ? `账户日 ${today} · 已更新 ${latestPortfolioFundCount}/${data.funds.length} 只基金${partialProfitNote}`
+      : `今日暂无新净值 · 最近账户日 ${latestPortfolioDate}（${latestPortfolioFundCount}/${data.funds.length} 只基金）${latestPortfolioPoint.dailyProfit === null ? "" : `：${formatSignedMoney(latestPortfolioPoint.dailyProfit)}`}`;
   const selectedDailyIsToday = selectedLatestPoint?.date === today;
   const selectedDailyProfit = selectedDailyIsToday ? selectedLatestPoint?.dailyProfit ?? null : null;
   const selectedDailyNote = !selectedLatestPoint
-    ? "暂无净值变动"
+    ? "暂无账户日收益"
     : selectedDailyIsToday
       ? selectedLatestPoint.dailyProfit === null
-        ? `净值日 ${selectedLatestPoint.date} · 暂无收益额`
-        : `净值日 ${selectedLatestPoint.date}`
-      : `今日净值未更新 · 最近净值日 ${selectedLatestPoint.date}${selectedLatestPoint.dailyProfit === null ? "" : `：${formatSignedMoney(selectedLatestPoint.dailyProfit)}`}`;
+        ? `账户日 ${selectedLatestPoint.date} · 暂无收益额`
+        : `账户日 ${selectedLatestPoint.date}`
+      : `今日暂无新净值 · 最近账户日 ${selectedLatestPoint.date}${selectedLatestPoint.dailyProfit === null ? "" : `：${formatSignedMoney(selectedLatestPoint.dailyProfit)}`}`;
 
   return (
     <div className="page">
@@ -374,7 +374,7 @@ export function AllocationPage(): JSX.Element {
         <PerformancePanel
           performance={data.performance}
           title="总收益曲线"
-          subtitle={`全部基金合并 · 净值截至 ${latestPortfolioDate ?? data.asOf}`}
+          subtitle={`全部基金合并 · 截至账户日 ${latestPortfolioDate ?? data.asOf}`}
           showStats={false}
         />
       </div>
@@ -469,7 +469,7 @@ export function AllocationPage(): JSX.Element {
                         )
                       ) : category.funds.map((fund) => {
                         const latest = data.fundPerformance?.[fund.code]?.points.at(-1) ?? null;
-                        const rowDailyProfit = latest?.dailyProfit ?? null;
+                        const rowDailyProfit = latest?.date === today ? latest.dailyProfit ?? null : null;
                         return (
                         <button
                           key={fund.code}

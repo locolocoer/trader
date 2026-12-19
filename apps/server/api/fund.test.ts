@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  calculateAccountDayPerformance,
   calculateFundPerformance,
   computeFundPositions,
   inferFundAllocationKey,
@@ -177,6 +178,58 @@ describe("基金持仓与收益计算", () => {
     expect(result.points.at(-1)?.costReturn).toBeCloseTo(350 / 2000, 8);
     expect(result.summary.cumulativeReturn).toBeGreaterThan(0.1);
     expect(result.summary.targetStatus).toBe("on-track");
+  });
+
+  it("QDII 净值归到下一交易日，账户日总收益与曲线一致", () => {
+    const mixedFunds = [
+      { code: "510300", name: "沪深300ETF", category: "指数型-股票" },
+      { code: "160213", name: "国泰纳斯达克100指数", category: "指数型-海外股票" },
+    ];
+    const mixedTransactions: FundTransactionLike[] = [
+      { id: 1, fundCode: "510300", date: "2026-12-16", kind: "buy", amount: 100, shares: 100, nav: 1, fee: 0 },
+      { id: 2, fundCode: "160213", date: "2026-12-16", kind: "buy", amount: 100, shares: 100, nav: 1, fee: 0 },
+    ];
+    const mixedNavByFund = {
+      "510300": [{ date: "2026-12-16", nav: 1 }, { date: "2026-12-17", nav: 1 }, { date: "2026-12-18", nav: 1.1 }],
+      "160213": [{ date: "2026-12-16", nav: 1 }, { date: "2026-12-17", nav: 2 }],
+    };
+    const raw = calculateFundPerformance(mixedTransactions, mixedNavByFund);
+    expect(raw.points.at(-1)?.date).toBe("2026-12-18");
+    expect(raw.points.at(-1)?.dailyProfit).toBeCloseTo(10, 8);
+
+    const result = calculateAccountDayPerformance(mixedTransactions, mixedFunds, mixedNavByFund, "2026-12-18");
+    expect(result.performance.points.at(-1)?.date).toBe("2026-12-18");
+    expect(result.performance.points.at(-1)?.dailyProfit).toBeCloseTo(110, 8);
+    expect(result.performance.points.at(-1)?.cumulativeProfit).toBeCloseTo(110, 8);
+    expect(result.fundPerformance["160213"].points.at(-1)?.date).toBe("2026-12-18");
+    expect(result.fundPerformance["160213"].points.at(-1)?.dailyProfit).toBeCloseTo(100, 8);
+    expect(result.fundPerformance["510300"].points.at(-1)?.dailyProfit).toBeCloseTo(10, 8);
+    const latestDailySum = Object.values(result.fundPerformance)
+      .reduce((sum, series) => sum + (series.points.at(-1)?.dailyProfit ?? 0), 0);
+    expect(latestDailySum).toBeCloseTo(110, 8);
+  });
+
+  it("QDII 周五的净值收益顺延到下一交易日（周一）", () => {
+    const mixedFunds = [
+      { code: "510300", name: "沪深300ETF", category: "指数型-股票" },
+      { code: "160213", name: "国泰纳斯达克100指数", category: "指数型-海外股票" },
+    ];
+    const mixedTransactions: FundTransactionLike[] = [
+      { id: 1, fundCode: "510300", date: "2026-12-17", kind: "buy", amount: 100, shares: 100, nav: 1, fee: 0 },
+      { id: 2, fundCode: "160213", date: "2026-12-17", kind: "buy", amount: 100, shares: 100, nav: 1, fee: 0 },
+    ];
+    const mixedNavByFund = {
+      "510300": [{ date: "2026-12-17", nav: 1 }, { date: "2026-12-18", nav: 1 }, { date: "2026-12-21", nav: 1 }],
+      "160213": [{ date: "2026-12-17", nav: 1 }, { date: "2026-12-18", nav: 2 }],
+    };
+    const raw = calculateFundPerformance(mixedTransactions, mixedNavByFund);
+    expect(raw.points.find((point) => point.date === "2026-12-18")?.dailyProfit).toBeCloseTo(100, 8);
+
+    const result = calculateAccountDayPerformance(mixedTransactions, mixedFunds, mixedNavByFund, "2026-12-21");
+    expect(result.performance.points.at(-1)?.date).toBe("2026-12-21");
+    expect(result.performance.points.at(-1)?.dailyProfit).toBeCloseTo(100, 8);
+    expect(result.fundPerformance["160213"].points.at(-1)?.date).toBe("2026-12-21");
+    expect(result.fundPerformance["160213"].points.at(-1)?.dailyProfit).toBeCloseTo(100, 8);
   });
 });
 

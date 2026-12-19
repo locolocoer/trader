@@ -207,7 +207,7 @@ export type FundPerformancePoint = {
   netFlow: number;
   cumulativeProfit: number;
   cumulativeReturn: number;
-  /** 最新净值日当日的收益额（已扣除申赎/期初新增资金影响） */
+  /** 最新账户日当日的收益额（QDII 净值归入下一交易日，已扣除申赎/期初新增资金影响） */
   dailyProfit: number | null;
   dailyReturn: number | null;
   /** 截至该日的累计买入成本（含期初持仓与手续费） */

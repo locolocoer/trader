@@ -3,6 +3,7 @@ import type {
   FundAllocationKey,
   FundAssetClass,
   FundPerformancePoint,
+  FundPerformanceSeries,
   FundPerformanceSummary,
   FundPlan,
   FundPlanFrequency,
@@ -566,6 +567,124 @@ export function calculateFundPerformance(
       targetStatus: performance.targetStatus,
       latestDailyReturn: performance.latestDailyReturn,
     },
+  };
+}
+
+/**
+ * 按“账户日”重新归属收益：
+ * - 境内基金的净值日就是账户日；
+ * - QDII 的净值顺延到下一个交易日（例如 QDII 周五净值归下周一）。
+ * 只调整收益/曲线的日期归属，不改变净值数据、持仓数量和累计收益。
+ */
+export function calculateAccountDayPerformance(
+  transactions: FundTransactionLike[],
+  funds: { code: string; name: string; category: string }[],
+  navByFund: Record<string, FundNavPoint[]>,
+  today: string,
+): { performance: FundPerformanceSeries; fundPerformance: Record<string, FundPerformanceSeries> } {
+  const rawPerformance = calculateFundPerformance(transactions, navByFund);
+  const tradingDates = [...new Set(Object.values(navByFund).flatMap((points) => points.map((point) => point.date)))].sort();
+  const nextTradingDateAfter = (date: string): string | null => {
+    let low = 0;
+    let high = tradingDates.length;
+    while (low < high) {
+      const middle = Math.floor((low + high) / 2);
+      if (tradingDates[middle] <= date) low = middle + 1;
+      else high = middle;
+    }
+    return tradingDates[low] ?? null;
+  };
+  const accountPointsByFund = new Map<string, FundPerformancePoint[]>();
+  const fundPerformance: Record<string, FundPerformanceSeries> = {};
+
+  for (const fund of funds) {
+    const rawSeries = calculateFundPerformance(
+      transactions.filter((transaction) => transaction.fundCode === fund.code),
+      { [fund.code]: navByFund[fund.code] ?? [] },
+    );
+    const isQdii = isQdiiFund(fund.name, fund.category);
+    const pointsByDate = new Map<string, FundPerformancePoint>();
+    for (const point of rawSeries.points) {
+      const accountDate = isQdii ? nextTradingDateAfter(point.date) : point.date;
+      if (!accountDate || accountDate > today) continue;
+      const existing = pointsByDate.get(accountDate);
+      if (!existing) {
+        pointsByDate.set(accountDate, { ...point, date: accountDate });
+      } else {
+        pointsByDate.set(accountDate, {
+          ...point,
+          date: accountDate,
+          dailyProfit: existing.dailyProfit === null && point.dailyProfit === null
+            ? null
+            : (existing.dailyProfit ?? 0) + (point.dailyProfit ?? 0),
+          netFlow: existing.netFlow + point.netFlow,
+        });
+      }
+    }
+    const accountPoints = [...pointsByDate.values()].sort((left, right) => left.date.localeCompare(right.date));
+    accountPointsByFund.set(fund.code, accountPoints);
+    fundPerformance[fund.code] = { points: accountPoints, summary: rawSeries.summary };
+  }
+
+  const dateSet = new Set<string>();
+  for (const points of accountPointsByFund.values()) {
+    for (const point of points) dateSet.add(point.date);
+  }
+  const rawBaseline = rawPerformance.points[0];
+  if (rawBaseline && rawBaseline.date <= today) dateSet.add(rawBaseline.date);
+  const dates = [...dateSet].sort();
+  const rawPoints = rawPerformance.points;
+  const accountPointers = new Map<string, number>();
+  const latestPoints = new Map<string, FundPerformancePoint>();
+  let rawPointIndex = 0;
+  let rawPoint: FundPerformancePoint | null = null;
+  const points: FundPerformancePoint[] = dates.map((date) => {
+    let dailyProfit: number | null = null;
+    let netFlow = 0;
+    for (const fund of funds) {
+      const series = accountPointsByFund.get(fund.code) ?? [];
+      let index = accountPointers.get(fund.code) ?? 0;
+      while (index < series.length && series[index].date <= date) {
+        const point = series[index];
+        latestPoints.set(fund.code, point);
+        if (point.date === date) {
+          netFlow += point.netFlow;
+          if (point.dailyProfit !== null) dailyProfit = (dailyProfit ?? 0) + point.dailyProfit;
+        }
+        index += 1;
+      }
+      accountPointers.set(fund.code, index);
+    }
+    while (rawPointIndex < rawPoints.length && rawPoints[rawPointIndex].date <= date) {
+      rawPoint = rawPoints[rawPointIndex];
+      rawPointIndex += 1;
+    }
+    let totalValue = 0;
+    let cumulativeProfit = 0;
+    let cumulativeBuyCost = 0;
+    for (const point of latestPoints.values()) {
+      totalValue += point.totalValue;
+      cumulativeProfit += point.cumulativeProfit;
+      cumulativeBuyCost += point.cumulativeBuyCost;
+    }
+    return {
+      date,
+      totalValue,
+      netFlow,
+      cumulativeProfit,
+      cumulativeReturn: rawPoint?.cumulativeReturn ?? 0,
+      dailyProfit,
+      dailyReturn: rawPoint?.dailyReturn ?? null,
+      cumulativeBuyCost,
+      costReturn: cumulativeBuyCost > 0 ? cumulativeProfit / cumulativeBuyCost : null,
+      targetCumulativeReturn: rawPoint?.targetCumulativeReturn ?? 0,
+    };
+  });
+
+  // TWR/年化沿用原始净值日现金流的 summary；这里只重排每日收益和累计收益曲线的归属日。
+  return {
+    performance: { points, summary: rawPerformance.summary },
+    fundPerformance,
   };
 }
 

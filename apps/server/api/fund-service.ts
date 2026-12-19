@@ -25,7 +25,7 @@ import {
   type FundTransactionKind,
 } from "@trader/shared/contracts/fund";
 import {
-  calculateFundPerformance,
+  calculateAccountDayPerformance,
   computeFundPositions,
   inferFundAllocationKey,
   indexNav,
@@ -717,14 +717,9 @@ export async function getFundDashboard(userId: number): Promise<FundDashboard> {
     weight: totalMarketValue > 0 ? category.marketValue / totalMarketValue : 0,
   }));
 
-  const performance = calculateFundPerformance(txLikes, navByFund);
-  const fundPerformance = Object.fromEntries(positions.map((position) => [
-    position.code,
-    calculateFundPerformance(
-      txLikes.filter((tx) => tx.fundCode === position.code),
-      { [position.code]: navByFund[position.code] ?? [] },
-    ),
-  ]));
+  const accountDay = calculateAccountDayPerformance(txLikes, fundInfos, navByFund, today);
+  const performance = accountDay.performance;
+  const fundPerformance = accountDay.fundPerformance;
   const fundInfoMap = new Map(fundInfos.map((fund) => [fund.code, fund]));
   const revokedByPlan = new Map<number, Set<string>>();
   for (const skip of skipRows) {

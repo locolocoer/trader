@@ -177,7 +177,7 @@ function latestPerformance(dashboard: FundDashboard) {
 
 function dailyProfitSummary(dashboard: FundDashboard, reportDate: string) {
   const { points } = latestPerformance(dashboard);
-  // 当日组合收益必须与总收益曲线使用同一净值日，不能直接相加各基金不同净值日的收益。
+  // 当日组合收益与总收益曲线均使用账户日口径（QDII 归入下一交易日）。
   const point = dashboard.performance.points.at(-1) ?? null;
   const latestDate = point?.date ?? null;
   const updatedCount = latestDate ? points.filter((item) => item.date === latestDate).length : 0;
@@ -189,8 +189,8 @@ function dailyProfitSummary(dashboard: FundDashboard, reportDate: string) {
   const note = point === null
     ? "暂无可用收益记录"
     : latestDate === reportDate
-      ? `净值日 ${latestDate} · 已更新 ${updatedCount}/${dashboard.funds.length} 只基金${partial}`
-      : `今日净值未更新 · 最近净值日 ${latestDate}（${updatedCount}/${dashboard.funds.length} 只基金）${point.dailyProfit === null ? "" : `：${signedMoney(point.dailyProfit)}`}`;
+      ? `账户日 ${latestDate} · 已更新 ${updatedCount}/${dashboard.funds.length} 只基金${partial}`
+      : `今日暂无新净值 · 最近账户日 ${latestDate}（${updatedCount}/${dashboard.funds.length} 只基金）${point.dailyProfit === null ? "" : `：${signedMoney(point.dailyProfit)}`}`;
   return { total, note, dates: latestDate ? [latestDate] : [] };
 }
 

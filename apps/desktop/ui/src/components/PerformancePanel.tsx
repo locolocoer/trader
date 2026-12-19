@@ -54,7 +54,7 @@ export function PerformancePanel({ performance, title, subtitle, totalReturnRate
           <div className="stat-card">
             <span>当日总收益</span>
             <strong className={dailyProfit === null ? "" : toneClass(dailyProfit)}>{dailyProfit === null ? "—" : formatSignedMoney(dailyProfit)}</strong>
-            <small>{dailyProfitNote ?? "净值日收益合计"}</small>
+            <small>{dailyProfitNote ?? "账户日收益合计"}</small>
           </div>
         )}
         <div className="stat-card">
@@ -85,11 +85,11 @@ export function PerformancePanel({ performance, title, subtitle, totalReturnRate
           <LineChart series={series} height={compact ? 220 : 270} formatValue={formatValue} reference={{ value: 0, color: "var(--chart-ref)" }} />
           <div className="performance-foot">
             <span>{points[0].date} 至 {points[points.length - 1].date}</span>
-            <span>{points.length} 个净值日 · {metric === "profit" ? "收益额按累计收益金额" : "收益率按累计投入成本"}</span>
+            <span>{points.length} 个账户日 · {metric === "profit" ? "收益额按累计收益金额" : "收益率按累计投入成本"}</span>
           </div>
         </>
       ) : (
-        <div className="performance-empty">收益曲线需要至少两天的净值记录；当前数据不足。</div>
+            <div className="performance-empty">收益曲线需要至少两天的账户日记录；当前数据不足。</div>
       )}
     </section>
   );

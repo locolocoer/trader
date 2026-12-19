@@ -199,7 +199,7 @@ describe("每日报告", () => {
     expect(email.text).toContain("份额待确认：共 2 期，¥400.00");
   });
 
-  it("当日净值未更新时，不把上一净值日的收益标成当日", () => {
+  it("当日没有新账户日收益时不显示金额，但提示最近账户日", () => {
     const email = buildDailyReportEmail({
       reportDate: "2026-12-18",
       generatedAt: new Date("2026-12-18T14:30:00.000Z"),
@@ -208,7 +208,7 @@ describe("每日报告", () => {
       quotes,
     });
     expect(email.summary.totalDailyProfit).toBeNull();
-    expect(email.text).toContain("当日总收益：—（今日净值未更新 · 最近净值日 2026-12-17（1/1 只基金）：+¥159.66）");
+    expect(email.text).toContain("当日总收益：—（今日暂无新净值 · 最近账户日 2026-12-17（1/1 只基金）：+¥159.66）");
     expect(email.text).toContain("今日收益 —");
   });
 });
