@@ -1,6 +1,6 @@
 {
   "name": "@trader/web",
-  "version": "2.20.10",
+  "version": "2.20.11",
   "private": true,
   "type": "module",
   "description": "Web 端：React + Vite，共享基金账本界面",
