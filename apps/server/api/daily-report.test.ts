@@ -19,7 +19,7 @@ function dashboardFixture(): FundDashboard {
       category: "指数型-海外股票",
       company: "南方基金",
       latestNav: 2.0286,
-      navDate: "2026-12-16",
+      navDate: "2026-12-17",
       navSource: "eastmoney",
     }],
     positions: [{
@@ -34,7 +34,7 @@ function dashboardFixture(): FundDashboard {
       costBasis: 8800,
       avgCost: 2.1329785,
       latestNav: 2.0286,
-      navDate: "2026-12-16",
+      navDate: "2026-12-17",
       marketValue: 8369.37,
       holdingPnl: -430.63,
       holdingReturn: -0.0489355,
@@ -112,7 +112,18 @@ function dashboardFixture(): FundDashboard {
     },
     categories: [],
     performance: {
-      points: [],
+      points: [{
+        date: "2026-12-17",
+        totalValue: 8369.37,
+        netFlow: 0,
+        cumulativeProfit: -430.63,
+        cumulativeReturn: -0.0489355,
+        dailyProfit: 159.66,
+        dailyReturn: 0.0194,
+        cumulativeBuyCost: 8800,
+        costReturn: -0.0489355,
+        targetCumulativeReturn: 0,
+      }],
       summary: {
         elapsedDays: 0,
         cumulativeProfit: 0,
@@ -125,7 +136,7 @@ function dashboardFixture(): FundDashboard {
     fundPerformance: {
       "021000": {
         points: [{
-          date: "2026-12-16",
+          date: "2026-12-17",
           totalValue: 8369.37,
           netFlow: 0,
           cumulativeProfit: -430.63,
@@ -186,5 +197,18 @@ describe("每日报告", () => {
     expect(email.html).toContain("沪深300指数");
     expect(email.text).toContain("当日总收益：+¥159.66");
     expect(email.text).toContain("份额待确认：共 2 期，¥400.00");
+  });
+
+  it("当日净值未更新时，不把上一净值日的收益标成当日", () => {
+    const email = buildDailyReportEmail({
+      reportDate: "2026-12-18",
+      generatedAt: new Date("2026-12-18T14:30:00.000Z"),
+      dashboard: dashboardFixture(),
+      cash,
+      quotes,
+    });
+    expect(email.summary.totalDailyProfit).toBeNull();
+    expect(email.text).toContain("当日总收益：—（今日净值未更新 · 最近净值日 2026-12-17（1/1 只基金）：+¥159.66）");
+    expect(email.text).toContain("今日收益 —");
   });
 });

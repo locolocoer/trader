@@ -177,20 +177,21 @@ function latestPerformance(dashboard: FundDashboard) {
 
 function dailyProfitSummary(dashboard: FundDashboard, reportDate: string) {
   const { points } = latestPerformance(dashboard);
-  const profitPoints = points.filter((point) => point.dailyProfit !== null);
-  const total = profitPoints.length > 0
-    ? profitPoints.reduce((sum, point) => sum + (point.dailyProfit ?? 0), 0)
-    : null;
-  const dates = [...new Set(points.map((point) => point.date))].sort();
-  const partial = points.some((point) => point.dailyProfit === null) ? " · 部分基金暂无收益额" : "";
-  const note = points.length === 0
+  // 当日组合收益必须与总收益曲线使用同一净值日，不能直接相加各基金不同净值日的收益。
+  const point = dashboard.performance.points.at(-1) ?? null;
+  const latestDate = point?.date ?? null;
+  const updatedCount = latestDate ? points.filter((item) => item.date === latestDate).length : 0;
+  const partial = latestDate === reportDate
+    && points.some((item) => item.date === reportDate && item.dailyProfit === null)
+    ? " · 部分基金暂无收益额"
+    : "";
+  const total = latestDate === reportDate ? point?.dailyProfit ?? null : null;
+  const note = point === null
     ? "暂无可用收益记录"
-    : dates.length === 1 && dates[0] === reportDate
-      ? `净值日 ${dates[0]} · 已更新 ${points.length}/${dashboard.funds.length} 只基金${partial}`
-      : dates.length === 1
-        ? `净值日 ${dates[0]} · 已更新 ${points.length}/${dashboard.funds.length} 只基金${partial}`
-        : `按各基金最新净值日合计 · ${dates[0]} 至 ${dates.at(-1)}${partial}`;
-  return { total, note, dates };
+    : latestDate === reportDate
+      ? `净值日 ${latestDate} · 已更新 ${updatedCount}/${dashboard.funds.length} 只基金${partial}`
+      : `今日净值未更新 · 最近净值日 ${latestDate}（${updatedCount}/${dashboard.funds.length} 只基金）${point.dailyProfit === null ? "" : `：${signedMoney(point.dailyProfit)}`}`;
+  return { total, note, dates: latestDate ? [latestDate] : [] };
 }
 
 type PendingReportRow = {
@@ -281,7 +282,7 @@ export function buildDailyReportEmail(input: DailyReportInput): DailyReportEmail
   const positionsHtml = heldPositions.length > 0
     ? heldPositions.map((position) => {
       const point = performanceByCode.get(position.code);
-      const dailyProfit = point?.dailyProfit ?? null;
+      const dailyProfit = point?.date === reportDate ? point.dailyProfit ?? null : null;
       return `
         <tr>
           <td style="padding:9px 10px;border-bottom:1px solid #eaecf0;">
@@ -443,7 +444,7 @@ export function buildDailyReportEmail(input: DailyReportInput): DailyReportEmail
   if (heldPositions.length === 0) textLines.push("  暂无已确认持仓");
   for (const position of heldPositions) {
     const point = performanceByCode.get(position.code);
-    const dailyProfit = point?.dailyProfit ?? null;
+    const dailyProfit = point?.date === reportDate ? point.dailyProfit ?? null : null;
     textLines.push(`  - ${position.name}（${position.code}） 份额 ${fixed(position.shares, 4)}，净值 ${fixed(position.latestNav, 4)}（${position.navDate}），市值 ${money(position.marketValue)}，今日收益 ${dailyProfit === null ? "—" : signedMoney(dailyProfit)}，累计收益 ${signedMoney(position.totalPnl)}（${signedPercent(position.totalReturn)}）`);
   }
   textLines.push("", "定投计划：");

@@ -297,21 +297,31 @@ export function AllocationPage(): JSX.Element {
   const latestPoints = data.funds
     .map((fund) => data.fundPerformance?.[fund.code]?.points.at(-1) ?? null)
     .filter((point): point is NonNullable<typeof point> => point !== null);
-  const latestDates = [...new Set(latestPoints.map((point) => point.date))].sort();
-  const dailyProfitValues = latestPoints.filter((point) => point.dailyProfit !== null);
-  const totalDailyProfit = dailyProfitValues.length > 0
-    ? dailyProfitValues.reduce((sum, point) => sum + (point.dailyProfit ?? 0), 0)
-    : null;
-  const partialProfitNote = latestPoints.some((point) => point.dailyProfit === null) ? " · 部分基金暂无收益额" : "";
-  const totalDailyProfitNote = latestPoints.length === 0
+  // 当日收益必须和组合曲线使用同一个净值日；不能把各基金不同最新净值日的收益直接相加。
+  const latestPortfolioPoint = data.performance.points.at(-1) ?? null;
+  const latestPortfolioDate = latestPortfolioPoint?.date ?? null;
+  const latestPortfolioFundCount = latestPortfolioDate
+    ? latestPoints.filter((point) => point.date === latestPortfolioDate).length
+    : 0;
+  const totalDailyProfit = latestPortfolioDate === today ? latestPortfolioPoint?.dailyProfit ?? null : null;
+  const partialProfitNote = latestPortfolioDate === today
+    && latestPoints.some((point) => point.date === today && point.dailyProfit === null)
+    ? " · 部分基金暂无收益额"
+    : "";
+  const totalDailyProfitNote = latestPortfolioPoint === null
     ? "暂无可用收益记录"
-    : latestDates.length === 1 && latestDates[0] === today
-      ? `净值日 ${today} · 已更新 ${latestPoints.length}/${data.funds.length} 只基金${partialProfitNote}`
-      : latestDates.length === 1
-        ? `净值日 ${latestDates[0]} · 已更新 ${latestPoints.length}/${data.funds.length} 只基金${partialProfitNote}`
-        : latestDates.length > 0
-          ? `按各基金最新净值日合计 · ${latestDates[0]} 至 ${latestDates[latestDates.length - 1]}${partialProfitNote}`
-          : "暂无可用收益记录";
+    : latestPortfolioDate === today
+      ? `净值日 ${today} · 已更新 ${latestPortfolioFundCount}/${data.funds.length} 只基金${partialProfitNote}`
+      : `今日净值未更新 · 最近净值日 ${latestPortfolioDate}（${latestPortfolioFundCount}/${data.funds.length} 只基金）${latestPortfolioPoint.dailyProfit === null ? "" : `：${formatSignedMoney(latestPortfolioPoint.dailyProfit)}`}`;
+  const selectedDailyIsToday = selectedLatestPoint?.date === today;
+  const selectedDailyProfit = selectedDailyIsToday ? selectedLatestPoint?.dailyProfit ?? null : null;
+  const selectedDailyNote = !selectedLatestPoint
+    ? "暂无净值变动"
+    : selectedDailyIsToday
+      ? selectedLatestPoint.dailyProfit === null
+        ? `净值日 ${selectedLatestPoint.date} · 暂无收益额`
+        : `净值日 ${selectedLatestPoint.date}`
+      : `今日净值未更新 · 最近净值日 ${selectedLatestPoint.date}${selectedLatestPoint.dailyProfit === null ? "" : `：${formatSignedMoney(selectedLatestPoint.dailyProfit)}`}`;
 
   return (
     <div className="page">
@@ -364,7 +374,7 @@ export function AllocationPage(): JSX.Element {
         <PerformancePanel
           performance={data.performance}
           title="总收益曲线"
-          subtitle={`全部基金合并 · 截至 ${data.asOf}`}
+          subtitle={`全部基金合并 · 净值截至 ${latestPortfolioDate ?? data.asOf}`}
           showStats={false}
         />
       </div>
@@ -530,17 +540,16 @@ export function AllocationPage(): JSX.Element {
               </div>
               <div className="detail-nav">
                 <span>最新净值 <strong>{formatNumber(selectedPosition.latestNav, 4)}</strong>{selectedPosition.navDate ? ` · ${selectedPosition.navDate}` : ""}</span>
-                <span>数据截至 {data.asOf}</span>
               </div>
 
               <div className="stat-grid">
                 <div className="stat-card"><span>当前市值</span><strong>{formatMoney(selectedPosition.marketValue)}</strong><small>持有份额 {formatNumber(selectedPosition.shares, 2)}</small></div>
                 <div className="stat-card">
                   <span>今日收益</span>
-                  <strong className={selectedLatestPoint?.dailyProfit == null ? "" : toneClass(selectedLatestPoint.dailyProfit)}>
-                    {selectedLatestPoint?.dailyProfit == null ? "—" : formatSignedMoney(selectedLatestPoint.dailyProfit)}
+                  <strong className={selectedDailyProfit === null ? "" : toneClass(selectedDailyProfit)}>
+                    {selectedDailyProfit === null ? "—" : formatSignedMoney(selectedDailyProfit)}
                   </strong>
-                  <small>{selectedLatestPoint ? `净值日 ${selectedLatestPoint.date}` : "暂无净值变动"}</small>
+                  <small>{selectedDailyNote}</small>
                 </div>
                 <div className="stat-card"><span>持仓成本</span><strong>{formatMoney(selectedPosition.costBasis)}</strong><small>平均成本 {formatNumber(selectedPosition.avgCost, 4)}</small></div>
                 <div className="stat-card">
