@@ -896,3 +896,78 @@ button { -webkit-tap-highlight-color: transparent; }
   .backtest-fund-field { grid-column: auto; }
   .backtest-metrics { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Monthly review */
+.monthly-review { display: flex; flex-direction: column; gap: 14px; }
+.monthly-review .panel-head { margin-bottom: 0; }
+.monthly-review-head { align-items: center; flex-wrap: wrap; }
+.month-nav { display: flex; align-items: center; gap: 6px; }
+.month-nav select { width: auto; min-width: 170px; height: 34px; min-height: 34px; padding: 4px 30px 4px 10px; font-size: 12px; }
+.month-nav .icon-button { width: 32px; height: 32px; flex-basis: 32px; border-color: var(--border); }
+.monthly-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.monthly-stat { min-width: 0; display: flex; flex-direction: column; gap: 3px; padding: 11px 13px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-card-soft); }
+.monthly-stat > span { color: var(--text-secondary); font-size: 11.5px; line-height: 1.5; }
+.monthly-stat strong { font-size: 19px; line-height: 1.3; font-variant-numeric: tabular-nums; }
+.monthly-stat small { color: var(--text-muted); font-size: 11px; line-height: 1.5; }
+.monthly-body { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(250px, .85fr); gap: 14px; align-items: start; }
+.monthly-calendar-wrap { min-width: 0; display: flex; flex-direction: column; gap: 7px; }
+.calendar-weekdays, .calendar-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; }
+.calendar-weekdays span { padding: 1px 0; text-align: center; color: var(--text-muted); font-size: 10.5px; }
+.calendar-cell { min-width: 0; min-height: 56px; display: flex; flex-direction: column; justify-content: space-between; padding: 6px 8px; border: 1px solid var(--border); border-radius: 9px; background: var(--bg-card); }
+.calendar-cell.is-empty, .calendar-cell.is-blank { border-color: transparent; background: transparent; }
+.calendar-cell.is-gain { border-color: color-mix(in srgb, var(--positive) 22%, var(--border)); background: color-mix(in srgb, var(--positive) 8%, var(--bg-card)); }
+.calendar-cell.is-loss { border-color: color-mix(in srgb, var(--negative) 22%, var(--border)); background: color-mix(in srgb, var(--negative) 7%, var(--bg-card)); }
+.calendar-cell.is-unknown { border-style: dashed; }
+.calendar-cell.is-flat { background: var(--bg-card-soft); }
+.calendar-day { color: var(--text-muted); font-size: 10.5px; line-height: 1.2; }
+.calendar-profit { align-self: flex-end; color: var(--text-primary); font-size: 12px; line-height: 1.2; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.calendar-cell.is-gain .calendar-profit { color: var(--positive); }
+.calendar-cell.is-loss .calendar-profit { color: var(--negative); }
+.calendar-dash { align-self: flex-end; color: var(--text-muted); font-size: 12px; }
+.calendar-foot { display: flex; flex-wrap: wrap; gap: 4px 16px; padding-top: 2px; color: var(--text-secondary); font-size: 11.5px; line-height: 1.6; }
+.calendar-foot strong { font-variant-numeric: tabular-nums; }
+.monthly-side { min-width: 0; display: flex; flex-direction: column; gap: 11px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-card-soft); }
+.monthly-section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.monthly-section-head h4 { font-size: 13px; line-height: 1.4; }
+.monthly-section-head span, .contribution-caption { color: var(--text-muted); font-size: 10.5px; line-height: 1.5; }
+.contribution-block { display: flex; flex-direction: column; gap: 1px; }
+.contribution-caption { display: block; margin-bottom: 2px; font-weight: 600; letter-spacing: .03em; }
+.contribution-row { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 5px 0; border-top: 1px solid var(--divider); }
+.contribution-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); font-size: 11.5px; }
+.contribution-row strong { flex: none; white-space: nowrap; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.monthly-empty-copy { color: var(--text-muted); font-size: 12px; }
+.monthly-foot { display: flex; justify-content: space-between; gap: 6px 14px; flex-wrap: wrap; color: var(--text-muted); font-size: 11px; line-height: 1.5; }
+@media (max-width: 1080px) {
+  .monthly-body { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 620px) {
+  .monthly-review-head { align-items: flex-start; }
+  .month-nav { width: 100%; }
+  .month-nav select { flex: 1; min-width: 0; }
+  .monthly-summary { grid-template-columns: minmax(0, 1fr); }
+  .calendar-grid, .calendar-weekdays { gap: 3px; }
+  .calendar-cell { min-height: 47px; padding: 4px 5px; border-radius: 7px; }
+  .calendar-profit { font-size: 10px; }
+  .calendar-day { font-size: 9.5px; }
+  .monthly-foot { flex-direction: column; }
+}
+
+/* Ledger export */
+.export-panel-head { align-items: center; flex-wrap: wrap; }
+.export-head-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.export-head-actions .muted { display: inline; }
+.export-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.export-card { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 12px 14px; text-align: left; color: var(--text-primary); background: var(--bg-card-soft); border: 1px solid var(--border); border-radius: 12px; box-shadow: none; }
+.export-card:hover { border-color: var(--accent-border-strong); background: var(--accent-soft); }
+.export-card-title { display: inline-flex; align-items: center; gap: 5px; color: var(--text-primary); font-size: 13px; font-weight: 600; line-height: 1.45; }
+.export-card-title::after { content: "↓"; color: var(--accent); font-size: 12px; font-weight: 500; }
+.export-card small { color: var(--text-muted); font-size: 11px; line-height: 1.5; text-align: left; }
+.export-notice { margin-top: 12px; }
+@media (max-width: 900px) {
+  .export-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 620px) {
+  .export-panel-head { align-items: flex-start; }
+  .export-head-actions { width: 100%; justify-content: space-between; }
+  .export-grid { grid-template-columns: minmax(0, 1fr); }
+}
