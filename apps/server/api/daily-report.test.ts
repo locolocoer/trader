@@ -195,6 +195,9 @@ describe("每日报告", () => {
     expect(email.html).toContain("净值待公布");
     expect(email.html).toContain("已成交待确认");
     expect(email.html).toContain("沪深300指数");
+    expect(email.html).not.toContain("overflow-x:auto");
+    expect(email.html).toContain("table-layout:fixed");
+    expect(email.html).toContain("width:54%");
     expect(email.text).toContain("当日总收益：+¥159.66");
     expect(email.text).toContain("份额待确认：共 2 期，¥400.00");
   });

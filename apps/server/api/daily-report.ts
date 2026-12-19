@@ -267,17 +267,20 @@ export function buildDailyReportEmail(input: DailyReportInput): DailyReportEmail
   const title = "多资产定投监控台 · 每日报告";
   const subject = `${title} · ${reportDate}`;
 
+  const cardLeft = (content: string) => `<td width="54%" style="width:54%;padding:12px 14px 12px 0;border-bottom:1px solid #eaecf0;vertical-align:top;">${content}</td>`;
+  const cardRight = (content: string) => `<td width="46%" style="width:46%;padding:12px 0;border-bottom:1px solid #eaecf0;text-align:right;vertical-align:top;">${content}</td>`;
+  const emptyCardRow = (message: string) => `<tr><td colspan="2" style="padding:18px 0;border-bottom:1px solid #eaecf0;color:#667085;">${message}</td></tr>`;
+
   const pendingRowsHtml = pending.length > 0
     ? pending.map((row) => `
         <tr>
-          <td style="padding:9px 10px;border-bottom:1px solid #eaecf0;">${escapeHtml(row.fundName)}</td>
-          <td style="padding:9px 10px;border-bottom:1px solid #eaecf0;white-space:nowrap;">${escapeHtml(row.date)}</td>
-          <td style="padding:9px 10px;border-bottom:1px solid #eaecf0;">${escapeHtml(row.state)}</td>
-          <td style="padding:9px 10px;border-bottom:1px solid #eaecf0;text-align:right;">${money(row.amount)}</td>
-          <td style="padding:9px 10px;border-bottom:1px solid #eaecf0;text-align:right;">${row.shares === null ? "—" : fixed(row.shares, 4)}</td>
-          <td style="padding:9px 10px;border-bottom:1px solid #eaecf0;text-align:right;">${row.nav === null ? "—" : fixed(row.nav, 4)}</td>
+          ${cardLeft(`<div style="font-size:13px;font-weight:600;color:#101828;line-height:1.5;">${escapeHtml(row.fundName)}</div>
+            <div style="font-size:11px;color:#667085;line-height:1.7;margin-top:2px;">${escapeHtml(row.date)} · ${escapeHtml(row.state)}</div>`)}
+          ${cardRight(`<div style="font-size:13px;font-weight:700;color:#101828;line-height:1.5;white-space:nowrap;">${money(row.amount)}</div>
+            <div style="font-size:11px;color:#667085;line-height:1.7;margin-top:2px;">份额 ${row.shares === null ? "—" : fixed(row.shares, 4)}</div>
+            <div style="font-size:11px;color:#667085;line-height:1.7;">净值 ${row.nav === null ? "—" : fixed(row.nav, 4)}</div>`)}
         </tr>`).join("")
-    : `<tr><td colspan="6" style="padding:16px 10px;color:#667085;">暂无份额待确认的期次</td></tr>`;
+    : emptyCardRow("暂无份额待确认的期次");
 
   const positionsHtml = heldPositions.length > 0
     ? heldPositions.map((position) => {
@@ -285,51 +288,50 @@ export function buildDailyReportEmail(input: DailyReportInput): DailyReportEmail
       const dailyProfit = point?.date === reportDate ? point.dailyProfit ?? null : null;
       return `
         <tr>
-          <td style="padding:9px 10px;border-bottom:1px solid #eaecf0;">
-            <div style="font-weight:600;color:#101828;">${escapeHtml(position.name)}</div>
-            <div style="font-size:12px;color:#667085;">${escapeHtml(position.code)} · ${escapeHtml(position.navDate || "—")}</div>
-          </td>
-          <td style="padding:9px 10px;border-bottom:1px solid #eaecf0;text-align:right;">${fixed(position.shares, 4)}</td>
-          <td style="padding:9px 10px;border-bottom:1px solid #eaecf0;text-align:right;">${fixed(position.latestNav, 4)}</td>
-          <td style="padding:9px 10px;border-bottom:1px solid #eaecf0;text-align:right;">${money(position.marketValue)}</td>
-          <td style="padding:9px 10px;border-bottom:1px solid #eaecf0;text-align:right;color:${dailyProfit === null ? "#475467" : tone(dailyProfit)};">${dailyProfit === null ? "—" : signedMoney(dailyProfit)}</td>
-          <td style="padding:9px 10px;border-bottom:1px solid #eaecf0;text-align:right;color:${tone(position.totalPnl)};">${signedMoney(position.totalPnl)}</td>
-          <td style="padding:9px 10px;border-bottom:1px solid #eaecf0;text-align:right;color:${tone(position.totalReturn)};">${signedPercent(position.totalReturn)}</td>
+          ${cardLeft(`<div style="font-size:13px;font-weight:600;color:#101828;line-height:1.5;">${escapeHtml(position.name)}</div>
+            <div style="font-size:11px;color:#667085;line-height:1.7;margin-top:2px;">${escapeHtml(position.code)} · ${escapeHtml(position.navDate || "—")}</div>
+            <div style="font-size:11px;color:#667085;line-height:1.7;">份额 ${fixed(position.shares, 4)} · 净值 ${fixed(position.latestNav, 4)}</div>`)}
+          ${cardRight(`<div style="line-height:1.5;">
+              <span style="font-size:10px;color:#667085;">今日收益</span>
+              <span style="margin-left:4px;font-size:14px;font-weight:700;color:${dailyProfit === null ? "#475467" : tone(dailyProfit)};white-space:nowrap;">${dailyProfit === null ? "—" : signedMoney(dailyProfit)}</span>
+            </div>
+            <div style="margin-top:4px;line-height:1.6;">
+              <span style="font-size:10px;color:#667085;">累计收益</span>
+              <span style="margin-left:4px;font-size:12px;color:${tone(position.totalPnl)};white-space:nowrap;">${signedMoney(position.totalPnl)}</span>
+              <span style="font-size:10px;color:#667085;white-space:nowrap;">（${signedPercent(position.totalReturn)}）</span>
+            </div>
+            <div style="margin-top:4px;font-size:11px;line-height:1.6;color:#667085;">市值 <span style="white-space:nowrap;">${money(position.marketValue)}</span></div>`)}
         </tr>`;
     }).join("")
-    : `<tr><td colspan="7" style="padding:16px 10px;color:#667085;">暂无已确认持仓</td></tr>`;
+    : emptyCardRow("暂无已确认持仓");
 
   const plansHtml = plans.length > 0
     ? plans.map((plan) => `
         <tr>
-          <td style="padding:9px 10px;border-bottom:1px solid #eaecf0;">
-            <div style="font-weight:600;color:#101828;">${escapeHtml(plan.fundName)}</div>
-            <div style="font-size:12px;color:#667085;">${escapeHtml(plan.fundCode)} · ${plan.enabled ? "启用" : "停用"}</div>
-          </td>
-          <td style="padding:9px 10px;border-bottom:1px solid #eaecf0;">${escapeHtml(planSchedule(plan))} · ${money(plan.amount)}</td>
-          <td style="padding:9px 10px;border-bottom:1px solid #eaecf0;white-space:nowrap;">${escapeHtml(plan.nextExecutionDate ?? "—")}</td>
-          <td style="padding:9px 10px;border-bottom:1px solid #eaecf0;text-align:right;">${plan.historySummary.confirmingCount} 期<br><span style="font-size:12px;color:#667085;">${money(plan.historySummary.confirmingAmount)}</span></td>
+          ${cardLeft(`<div style="font-size:13px;font-weight:600;color:#101828;line-height:1.5;">${escapeHtml(plan.fundName)}</div>
+            <div style="font-size:11px;color:#667085;line-height:1.7;margin-top:2px;">${escapeHtml(plan.fundCode)} · ${plan.enabled ? "启用" : "停用"}</div>`)}
+          ${cardRight(`<div style="font-size:13px;font-weight:600;color:#101828;line-height:1.5;">${escapeHtml(planSchedule(plan))} · ${money(plan.amount)}</div>
+            <div style="font-size:11px;color:#667085;line-height:1.7;margin-top:2px;">下一期 ${escapeHtml(plan.nextExecutionDate ?? "—")}</div>
+            <div style="font-size:11px;color:#667085;line-height:1.7;">待确认 ${plan.historySummary.confirmingCount} 期 · ${money(plan.historySummary.confirmingAmount)}</div>`)}
         </tr>`).join("")
-    : `<tr><td colspan="4" style="padding:16px 10px;color:#667085;">暂无定投计划</td></tr>`;
+    : emptyCardRow("暂无定投计划");
 
   const quoteRows = orderedQuotes(quotes);
   const quoteRowsHtml = quoteRows.length > 0
     ? quoteRows.map((quote) => `
         <tr>
-          <td style="padding:8px 10px;border-bottom:1px solid #eaecf0;">${escapeHtml(quote.label)}</td>
-          <td style="padding:8px 10px;border-bottom:1px solid #eaecf0;text-align:right;">${fixed(quote.price, 2)}</td>
-          <td style="padding:8px 10px;border-bottom:1px solid #eaecf0;text-align:right;color:${tone(quote.changePercent)};">${signedPoints(quote.changePercent)}</td>
-          <td style="padding:8px 10px;border-bottom:1px solid #eaecf0;font-size:12px;color:#667085;">${escapeHtml(quote.quoteTime)}</td>
+          ${cardLeft(`<div style="font-size:13px;color:#101828;line-height:1.5;">${escapeHtml(quote.label)}</div>`)}
+          ${cardRight(`<div style="font-size:11px;color:#667085;line-height:1.7;">最新 <span style="font-size:13px;color:#101828;font-weight:600;white-space:nowrap;">${fixed(quote.price, 2)}</span></div>
+            <div style="font-size:11px;color:#667085;line-height:1.7;">涨跌 <span style="color:${tone(quote.changePercent)};white-space:nowrap;">${signedPoints(quote.changePercent)}</span></div>
+            <div style="font-size:11px;color:#667085;line-height:1.7;">${escapeHtml(quote.quoteTime)}</div>`)}
         </tr>`).join("")
-    : `<tr><td colspan="4" style="padding:16px 10px;color:#667085;">市场快照暂时不可用</td></tr>`;
+    : emptyCardRow("市场快照暂时不可用");
 
   const metricCell = (label: string, value: string, note = "") => `
-    <td style="width:25%;padding:8px;vertical-align:top;">
-      <div style="border:1px solid #eaecf0;border-radius:10px;padding:14px;background:#ffffff;">
-        <div style="font-size:12px;color:#667085;">${escapeHtml(label)}</div>
-        <div style="font-size:18px;font-weight:700;margin-top:6px;color:#101828;">${escapeHtml(value)}</div>
-        ${note ? `<div style="font-size:12px;color:#667085;margin-top:6px;">${escapeHtml(note)}</div>` : ""}
-      </div>
+    <td width="50%" style="width:50%;padding:10px 12px;border:1px solid #eaecf0;border-radius:10px;background:#ffffff;vertical-align:top;">
+      <div style="font-size:12px;color:#667085;">${escapeHtml(label)}</div>
+      <div style="font-size:18px;font-weight:700;margin-top:6px;color:#101828;line-height:1.3;">${escapeHtml(value)}</div>
+      ${note ? `<div style="font-size:11px;color:#667085;margin-top:5px;line-height:1.6;">${escapeHtml(note)}</div>` : ""}
     </td>`;
 
   const html = `<!doctype html>
@@ -339,86 +341,51 @@ export function buildDailyReportEmail(input: DailyReportInput): DailyReportEmail
   <div style="max-width:820px;margin:0 auto;padding:24px 14px;">
     <div style="background:#101828;border-radius:14px 14px 0 0;padding:22px 24px;color:#ffffff;">
       <div style="font-size:12px;letter-spacing:2px;color:#98a2b3;">DAILY REPORT</div>
-      <div style="font-size:24px;font-weight:700;margin-top:6px;">多资产定投监控台 · 每日报告</div>
+      <div style="font-size:20px;font-weight:700;margin-top:6px;line-height:1.35;">多资产定投监控台 · 每日报告</div>
       <div style="font-size:13px;color:#d0d5dd;margin-top:8px;">报告日期 ${escapeHtml(reportDate)} · 生成时间 ${escapeHtml(formatShanghaiDateTime(generatedAt))}</div>
     </div>
     <div style="background:#ffffff;border-radius:0 0 14px 14px;padding:20px 20px 24px;">
-      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:separate;border-spacing:0;">
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="width:100%;border-collapse:separate;border-spacing:6px;table-layout:fixed;">
         <tr>
           ${metricCell("总资产", money(totalAssets), `基金 ${money(dashboard.total.marketValue)} · 现金 ${money(cash.balance)}`)}
           ${metricCell("当日总收益", totalDailyProfitText, daily.note)}
+        </tr>
+        <tr>
           ${metricCell("累计收益", signedMoney(dashboard.total.totalPnl), signedPercent(dashboard.total.totalReturn))}
           ${metricCell("累计投入", money(cumulativeInvested), `待确认 ${money(totalPendingAmount)}`)}
         </tr>
-      </table>
-      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:separate;border-spacing:0;margin-top:8px;">
         <tr>
           ${metricCell("基金市值", money(dashboard.total.marketValue), `成本 ${money(dashboard.total.costBasis)}`)}
           ${metricCell("现金", money(cash.balance), "定投扣款账户")}
+        </tr>
+        <tr>
           ${metricCell("待确认", money(totalPendingAmount), `${totalPendingCount} 期`)}
           ${metricCell("定投累计投入", money(dashboard.dcaInvestedAmount), "含待确认金额")}
         </tr>
       </table>
 
       <h2 style="font-size:16px;margin:26px 0 10px;">持仓基金</h2>
-      <div style="overflow-x:auto;">
-        <table width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;font-size:13px;">
-          <thead><tr style="background:#f9fafb;color:#475467;">
-            <th style="padding:9px 10px;text-align:left;border-bottom:1px solid #eaecf0;">基金</th>
-            <th style="padding:9px 10px;text-align:right;border-bottom:1px solid #eaecf0;">份额</th>
-            <th style="padding:9px 10px;text-align:right;border-bottom:1px solid #eaecf0;">净值</th>
-            <th style="padding:9px 10px;text-align:right;border-bottom:1px solid #eaecf0;">市值</th>
-            <th style="padding:9px 10px;text-align:right;border-bottom:1px solid #eaecf0;">今日收益</th>
-            <th style="padding:9px 10px;text-align:right;border-bottom:1px solid #eaecf0;">累计收益</th>
-            <th style="padding:9px 10px;text-align:right;border-bottom:1px solid #eaecf0;">收益率</th>
-          </tr></thead>
-          <tbody>${positionsHtml}</tbody>
-        </table>
-      </div>
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="width:100%;border-collapse:collapse;table-layout:fixed;font-size:13px;line-height:1.5;">
+        <tbody>${positionsHtml}</tbody>
+      </table>
 
       <h2 style="font-size:16px;margin:26px 0 4px;">定投计划</h2>
       <div style="font-size:12px;color:#667085;margin-bottom:8px;">包含启用和停用的计划。</div>
-      <div style="overflow-x:auto;">
-        <table width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;font-size:13px;">
-          <thead><tr style="background:#f9fafb;color:#475467;">
-            <th style="padding:9px 10px;text-align:left;border-bottom:1px solid #eaecf0;">基金</th>
-            <th style="padding:9px 10px;text-align:left;border-bottom:1px solid #eaecf0;">计划</th>
-            <th style="padding:9px 10px;text-align:left;border-bottom:1px solid #eaecf0;">下一期</th>
-            <th style="padding:9px 10px;text-align:right;border-bottom:1px solid #eaecf0;">份额待确认</th>
-          </tr></thead>
-          <tbody>${plansHtml}</tbody>
-        </table>
-      </div>
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="width:100%;border-collapse:collapse;table-layout:fixed;font-size:13px;line-height:1.5;">
+        <tbody>${plansHtml}</tbody>
+      </table>
 
       <h2 style="font-size:16px;margin:26px 0 4px;">份额待确认</h2>
       <div style="font-size:12px;color:#667085;margin-bottom:8px;">共 ${totalPendingCount} 期，${money(totalPendingAmount)}。</div>
-      <div style="overflow-x:auto;">
-        <table width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;font-size:13px;">
-          <thead><tr style="background:#f9fafb;color:#475467;">
-            <th style="padding:9px 10px;text-align:left;border-bottom:1px solid #eaecf0;">基金</th>
-            <th style="padding:9px 10px;text-align:left;border-bottom:1px solid #eaecf0;">日期</th>
-            <th style="padding:9px 10px;text-align:left;border-bottom:1px solid #eaecf0;">状态</th>
-            <th style="padding:9px 10px;text-align:right;border-bottom:1px solid #eaecf0;">金额</th>
-            <th style="padding:9px 10px;text-align:right;border-bottom:1px solid #eaecf0;">份额</th>
-            <th style="padding:9px 10px;text-align:right;border-bottom:1px solid #eaecf0;">净值</th>
-          </tr></thead>
-          <tbody>${pendingRowsHtml}</tbody>
-        </table>
-      </div>
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="width:100%;border-collapse:collapse;table-layout:fixed;font-size:13px;line-height:1.5;">
+        <tbody>${pendingRowsHtml}</tbody>
+      </table>
 
       <h2 style="font-size:16px;margin:26px 0 4px;">市场快照</h2>
       <div style="font-size:12px;color:#667085;margin-bottom:8px;">${quotes ? `行情时间 ${escapeHtml(formatShanghaiDateTime(quotes.fetchedAt))}` : "公开行情暂时不可用"}</div>
-      <div style="overflow-x:auto;">
-        <table width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;font-size:13px;">
-          <thead><tr style="background:#f9fafb;color:#475467;">
-            <th style="padding:9px 10px;text-align:left;border-bottom:1px solid #eaecf0;">品种</th>
-            <th style="padding:9px 10px;text-align:right;border-bottom:1px solid #eaecf0;">最新</th>
-            <th style="padding:9px 10px;text-align:right;border-bottom:1px solid #eaecf0;">涨跌</th>
-            <th style="padding:9px 10px;text-align:left;border-bottom:1px solid #eaecf0;">行情时间</th>
-          </tr></thead>
-          <tbody>${quoteRowsHtml}</tbody>
-        </table>
-      </div>
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="width:100%;border-collapse:collapse;table-layout:fixed;font-size:13px;line-height:1.5;">
+        <tbody>${quoteRowsHtml}</tbody>
+      </table>
 
       <div style="margin-top:24px;padding-top:16px;border-top:1px solid #eaecf0;font-size:12px;color:#667085;line-height:1.8;">
         <div>净值数据更新时间：${escapeHtml(formatShanghaiDateTime(dashboard.navUpdatedAt))}</div>
@@ -445,17 +412,21 @@ export function buildDailyReportEmail(input: DailyReportInput): DailyReportEmail
   for (const position of heldPositions) {
     const point = performanceByCode.get(position.code);
     const dailyProfit = point?.date === reportDate ? point.dailyProfit ?? null : null;
-    textLines.push(`  - ${position.name}（${position.code}） 份额 ${fixed(position.shares, 4)}，净值 ${fixed(position.latestNav, 4)}（${position.navDate}），市值 ${money(position.marketValue)}，今日收益 ${dailyProfit === null ? "—" : signedMoney(dailyProfit)}，累计收益 ${signedMoney(position.totalPnl)}（${signedPercent(position.totalReturn)}）`);
+    textLines.push(`  - ${position.name}（${position.code}）`);
+    textLines.push(`    份额 ${fixed(position.shares, 4)}，净值 ${fixed(position.latestNav, 4)}（${position.navDate}）`);
+    textLines.push(`    市值 ${money(position.marketValue)}，今日收益 ${dailyProfit === null ? "—" : signedMoney(dailyProfit)}，累计收益 ${signedMoney(position.totalPnl)}（${signedPercent(position.totalReturn)}）`);
   }
   textLines.push("", "定投计划：");
   if (plans.length === 0) textLines.push("  暂无定投计划");
   for (const plan of plans) {
-    textLines.push(`  - ${plan.fundName}（${plan.fundCode}） ${planSchedule(plan)} ${money(plan.amount)}，下一期 ${plan.nextExecutionDate ?? "—"}，${plan.enabled ? "启用" : "停用"}，待确认 ${plan.historySummary.confirmingCount} 期 ${money(plan.historySummary.confirmingAmount)}`);
+    textLines.push(`  - ${plan.fundName}（${plan.fundCode}）`);
+    textLines.push(`    ${planSchedule(plan)} ${money(plan.amount)}，下一期 ${plan.nextExecutionDate ?? "—"}，${plan.enabled ? "启用" : "停用"}，待确认 ${plan.historySummary.confirmingCount} 期 ${money(plan.historySummary.confirmingAmount)}`);
   }
   textLines.push("", `份额待确认：共 ${totalPendingCount} 期，${money(totalPendingAmount)}`);
   if (pending.length === 0) textLines.push("  暂无份额待确认的期次");
   for (const row of pending) {
-    textLines.push(`  - ${row.fundName} ${row.date} ${row.state} 金额 ${money(row.amount)}${row.shares === null ? "" : ` 份额 ${fixed(row.shares, 4)}`}${row.nav === null ? "" : ` 净值 ${fixed(row.nav, 4)}`}`);
+    textLines.push(`  - ${row.fundName}`);
+    textLines.push(`    ${row.date} ${row.state} 金额 ${money(row.amount)}${row.shares === null ? "" : ` 份额 ${fixed(row.shares, 4)}`}${row.nav === null ? "" : ` 净值 ${fixed(row.nav, 4)}`}`);
   }
   textLines.push("", "市场快照：");
   const quoteValues = orderedQuotes(quotes);
