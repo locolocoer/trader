@@ -241,6 +241,13 @@ input[type="checkbox"] { width: 16px; min-height: 0; height: 16px; padding: 0; a
 }
 .next-estimate-line strong { font-size: 14px; font-variant-numeric: tabular-nums; }
 .next-estimate-line small { color: var(--text-muted); }
+.web-update-banner {
+  position: fixed; right: 20px; bottom: 20px; z-index: 200; max-width: calc(100vw - 40px);
+  display: flex; align-items: center; gap: 12px; padding: 10px 12px 10px 14px;
+  border: 1px solid var(--accent-border); border-radius: 12px; background: var(--bg-elevated);
+  box-shadow: var(--shadow-panel); color: var(--text-secondary); font-size: 12.5px;
+}
+.web-update-banner strong { color: var(--text-primary); }
 
 /* Panels, metrics */
 .panel {

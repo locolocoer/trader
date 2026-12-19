@@ -8,6 +8,34 @@ import { webApi } from "./lib/client";
 
 const APP_VERSION = __APP_VERSION__;
 const PAGES: AppPage[] = ["allocation", "backtest", "market", "audit", "settings"];
+const ENTRY_ASSET_PATTERN = /assets\/index-[A-Za-z0-9_-]+\.js/;
+
+function currentEntryAsset(): string {
+  if (typeof document === "undefined") return "";
+  const scripts = [...document.querySelectorAll<HTMLScriptElement>('script[type="module"][src]')];
+  for (const script of scripts) {
+    const match = script.getAttribute("src")?.match(ENTRY_ASSET_PATTERN);
+    if (match) return match[0];
+  }
+  return "";
+}
+
+async function hasNewWebBuild(): Promise<boolean> {
+  if (!import.meta.env.PROD) return false;
+  const current = currentEntryAsset();
+  if (!current) return false;
+  try {
+    const response = await fetch(`/?build-check=${Date.now()}`, {
+      cache: "no-store",
+      headers: { Accept: "text/html" },
+    });
+    if (!response.ok) return false;
+    const next = (await response.text()).match(ENTRY_ASSET_PATTERN)?.[0];
+    return Boolean(next && next !== current);
+  } catch {
+    return false;
+  }
+}
 
 function readSavedPage(): AppPage {
   try {
@@ -36,6 +64,7 @@ export default function App(): JSX.Element {
   const [user, setUser] = useState<SessionUser | null>(null);
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState<AppPage>(readSavedPage);
+  const [updateAvailable, setUpdateAvailable] = useState(false);
 
   useEffect(() => {
     void webApi.session()
@@ -47,6 +76,30 @@ export default function App(): JSX.Element {
     if (!user) return;
     try { window.localStorage.setItem("trader-page", page); } catch { /* ignore */ }
   }, [page, user]);
+
+  useEffect(() => {
+    if (!import.meta.env.PROD) return;
+    let active = true;
+    const check = async (): Promise<void> => {
+      if (await hasNewWebBuild()) {
+        if (active) setUpdateAvailable(true);
+      }
+    };
+    const checkWhenVisible = (): void => {
+      if (document.visibilityState === "visible") void check();
+    };
+    const timer = window.setInterval(() => void check(), 5 * 60_000);
+    const firstCheck = window.setTimeout(checkWhenVisible, 15_000);
+    window.addEventListener("focus", checkWhenVisible);
+    document.addEventListener("visibilitychange", checkWhenVisible);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      window.clearTimeout(firstCheck);
+      window.removeEventListener("focus", checkWhenVisible);
+      document.removeEventListener("visibilitychange", checkWhenVisible);
+    };
+  }, []);
 
   const navigate = (next: AppPage): void => {
     setPage(next);
@@ -81,6 +134,12 @@ export default function App(): JSX.Element {
           {page === "audit" && <AuditPage />}
           {page === "settings" && <SettingsPage user={user} version={`Web ${APP_VERSION}`} onLoggedOut={() => { setUser(null); setPage("allocation"); }} />}
         </AppShell>
+        {updateAvailable && (
+          <div className="web-update-banner" role="status" aria-live="polite">
+            <span><strong>发现新版本</strong> 刷新页面后生效</span>
+            <button type="button" className="btn primary" onClick={() => window.location.reload()}>刷新页面</button>
+          </div>
+        )}
       </TraderApiProvider>
     </div>
   );
