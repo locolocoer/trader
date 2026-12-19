@@ -247,12 +247,22 @@ export type FundEstimateItem = {
   quoteTime: string;
 };
 
+export type FundNextTradingDayEstimate = {
+  accountDate: string;
+  quoteTime: string;
+  items: Record<string, FundEstimateItem>;
+  estimatedCount: number;
+  totalEstimatedProfit: number;
+};
+
 export type FundEstimatesPayload = {
   asOf: string;
   generatedAt: string;
   items: Record<string, FundEstimateItem>;
   estimatedCount: number;
   totalEstimatedProfit: number;
+  /** 周末/休市时提前给出的下一交易日 QDII 预估（仅使用最近一个完整美股交易日）。 */
+  nextTradingDay?: FundNextTradingDayEstimate;
 };
 
 export type FundCategorySummary = {

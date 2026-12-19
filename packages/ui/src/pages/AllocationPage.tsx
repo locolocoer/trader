@@ -316,6 +316,7 @@ export function AllocationPage(): JSX.Element {
   const estimatedTotalProfit = estimateItems.reduce((sum, item) => sum + item.estimatedProfit, 0);
   const missingEstimateCount = Math.max(0, data.funds.length - officialTodayCount - estimatedCount);
   const totalDailyProfit = hasEstimate ? (officialDailyProfit ?? 0) + estimatedTotalProfit : officialDailyProfit;
+  const nextTradingDayEstimate = fundEstimates?.asOf === today ? fundEstimates.nextTradingDay ?? null : null;
   const partialProfitNote = latestPortfolioDate === today
     && latestPoints.some((point) => point.date === today && point.dailyProfit === null)
     ? " · 部分基金暂无收益额"
@@ -387,6 +388,14 @@ export function AllocationPage(): JSX.Element {
           <small>年化收益率 {data.performance.summary.annualizedReturn === null ? "—" : formatPercent(data.performance.summary.annualizedReturn)} · 同步时间 {formatDateTime(data.navUpdatedAt)}</small>
         </div>
       </div>
+
+      {nextTradingDayEstimate && nextTradingDayEstimate.estimatedCount > 0 && (
+        <div className="next-estimate-line">
+          <span>下一交易日（{nextTradingDayEstimate.accountDate}）QDII 预估</span>
+          <strong className={toneClass(nextTradingDayEstimate.totalEstimatedProfit)}>{formatSignedMoney(nextTradingDayEstimate.totalEstimatedProfit)}</strong>
+          <small>仅 QDII · 按 {nextTradingDayEstimate.quoteTime} 估算 · 正式净值更新后以正式为准</small>
+        </div>
+      )}
 
       <div className="allocation-performance">
         <PerformancePanel

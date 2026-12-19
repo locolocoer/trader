@@ -118,6 +118,20 @@ function previousWeekday(date: string): string {
   }
 }
 
+function isWeekend(date: string): boolean {
+  const weekday = new Date(`${date}T00:00:00Z`).getUTCDay();
+  return weekday === 0 || weekday === 6;
+}
+
+function nextWeekday(date: string): string {
+  let cursor = Date.parse(`${date}T00:00:00Z`);
+  while (true) {
+    cursor += 86_400_000;
+    const weekday = new Date(cursor).getUTCDay();
+    if (weekday !== 0 && weekday !== 6) return new Date(cursor).toISOString().slice(0, 10);
+  }
+}
+
 export function lastCompletedUsSession(history: Pick<MarketHistory, "history">, today: string): { date: string; changePercent: number } | null {
   const points = [...history.history].sort((left, right) => left.date.localeCompare(right.date));
   let index = points.length - 1;
@@ -125,6 +139,19 @@ export function lastCompletedUsSession(history: Pick<MarketHistory, "history">, 
   if (index < 1) return null;
   const latest = points[index];
   if (latest.date !== previousWeekday(today)) return null;
+  const previous = points[index - 1];
+  if (!(previous.value > 0)) return null;
+  return { date: latest.date, changePercent: (latest.value / previous.value - 1) * 100 };
+}
+
+export function latestUsSessionBefore(history: Pick<MarketHistory, "history">, today: string): { date: string; changePercent: number } | null {
+  const points = [...history.history].sort((left, right) => left.date.localeCompare(right.date));
+  let index = points.length - 1;
+  while (index >= 0 && points[index].date >= today) index -= 1;
+  if (index < 1) return null;
+  const latest = points[index];
+  const gapDays = (Date.parse(`${today}T00:00:00Z`) - Date.parse(`${latest.date}T00:00:00Z`)) / 86_400_000;
+  if (!(gapDays > 0) || gapDays > 4) return null;
   const previous = points[index - 1];
   if (!(previous.value > 0)) return null;
   return { date: latest.date, changePercent: (latest.value / previous.value - 1) * 100 };
@@ -180,19 +207,7 @@ export async function getFundEstimates(userId: number): Promise<FundEstimatesPay
   const today = data.asOf;
   const domesticQuotes = domesticQuotesResult.status === "fulfilled" ? domesticQuotesResult.value : null;
   const benchmarkQuotes: Partial<Record<FundEstimateBenchmark, FundEstimateBenchmarkQuote>> = {};
-
-  const domesticQuoteToday = DOMESTIC_QUOTE_BENCHMARKS.some((key) => quoteDate(domesticQuotes?.[key]) === today);
-  if (!domesticQuoteToday) {
-    return { asOf: today, generatedAt: new Date().toISOString(), items: {}, estimatedCount: 0, totalEstimatedProfit: 0 };
-  }
-
-  for (const key of DOMESTIC_QUOTE_BENCHMARKS) {
-    const quote = domesticQuotes?.[key];
-    if (quote && quoteDate(quote) === today && Number.isFinite(quote.changePercent)) {
-      benchmarkQuotes[key] = { changePercent: quote.changePercent, quoteTime: quote.quoteTime };
-    }
-  }
-
+  const empty = { asOf: today, generatedAt: new Date().toISOString(), items: {}, estimatedCount: 0, totalEstimatedProfit: 0 };
   const pendingSpecs = data.positions
     .filter((position) => position.shares > 0 && position.marketValue > 0)
     .map((position) => {
@@ -201,6 +216,41 @@ export async function getFundEstimates(userId: number): Promise<FundEstimatesPay
     })
     .filter((spec): spec is EstimateBenchmarkSpec => spec !== null);
   const needed = new Set(pendingSpecs.map((spec) => spec.benchmark));
+
+  const domesticQuoteToday = DOMESTIC_QUOTE_BENCHMARKS.some((key) => quoteDate(domesticQuotes?.[key]) === today);
+  if (!domesticQuoteToday) {
+    if (!isWeekend(today)) return empty;
+    const nextDate = nextWeekday(today);
+    const nextQuotes: Partial<Record<FundEstimateBenchmark, FundEstimateBenchmarkQuote>> = {};
+    let nextQuoteTime = "";
+    await Promise.all(US_BENCHMARKS.filter((key) => needed.has(key)).map((key) => getEstimateUsHistory(key).then((history) => {
+      const session = latestUsSessionBefore(history, today);
+      if (!session) return;
+      const quote = { changePercent: session.changePercent, quoteTime: `${session.date} 美股收盘` };
+      nextQuotes[key] = quote;
+      if (!nextQuoteTime) nextQuoteTime = quote.quoteTime;
+    }).catch(() => undefined)));
+    if (!nextQuoteTime) return empty;
+    const next = buildFundEstimatesPayload({ ...data, asOf: nextDate }, nextQuotes);
+    if (next.estimatedCount === 0) return empty;
+    return {
+      ...empty,
+      nextTradingDay: {
+        accountDate: nextDate,
+        quoteTime: nextQuoteTime,
+        items: next.items,
+        estimatedCount: next.estimatedCount,
+        totalEstimatedProfit: next.totalEstimatedProfit,
+      },
+    };
+  }
+
+  for (const key of DOMESTIC_QUOTE_BENCHMARKS) {
+    const quote = domesticQuotes?.[key];
+    if (quote && quoteDate(quote) === today && Number.isFinite(quote.changePercent)) {
+      benchmarkQuotes[key] = { changePercent: quote.changePercent, quoteTime: quote.quoteTime };
+    }
+  }
 
   const tasks: Promise<void>[] = [];
   if (needed.has("chip")) {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { FundAllocationKey, FundDashboard } from "@trader/shared/contracts/fund";
-import { buildFundEstimatesPayload, lastCompletedUsSession, resolveFundEstimateBenchmark } from "./fund-estimates";
+import { buildFundEstimatesPayload, lastCompletedUsSession, latestUsSessionBefore, resolveFundEstimateBenchmark } from "./fund-estimates";
 import type { MarketHistory } from "@trader/shared/contracts/market";
 
 function allocationKey(value: string): FundAllocationKey {
@@ -81,5 +81,18 @@ describe("盘中预估收益", () => {
     expect(lastCompletedUsSession(history, "2026-12-21")?.changePercent).toBeCloseTo(10, 8);
     expect(lastCompletedUsSession(history, "2026-12-19")?.date).toBe("2026-12-18");
     expect(lastCompletedUsSession(history, "2026-12-22")).toBeNull();
+  });
+
+  it("周末预览使用最近一个完整美股交易日，且不采用过期行情", () => {
+    const history = {
+      history: [
+        { date: "2026-12-16", value: 100 },
+        { date: "2026-12-17", value: 110 },
+        { date: "2026-12-18", value: 121 },
+      ],
+    } as MarketHistory;
+    expect(latestUsSessionBefore(history, "2026-12-19")).toEqual({ date: "2026-12-18", changePercent: expect.closeTo(10, 8) });
+    expect(latestUsSessionBefore(history, "2026-12-20")?.date).toBe("2026-12-18");
+    expect(latestUsSessionBefore(history, "2026-12-25")).toBeNull();
   });
 });
