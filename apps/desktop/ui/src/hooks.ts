@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { TraderApi } from "@trader/shared/api";
 import type { FundBacktestFundOption } from "@trader/shared/contracts/backtest";
 import type { CashAccount } from "@trader/shared/contracts/cash";
-import type { FundAuditReport, FundDashboard } from "@trader/shared/contracts/fund";
+import type { FundAuditReport, FundDashboard, FundEstimatesPayload } from "@trader/shared/contracts/fund";
 import type {
   IntradayPayload,
   MarketHistory,
@@ -18,6 +18,8 @@ const MARKET_HISTORY_TTL_MS = 5 * 60_000;
 const MARKET_INTRADAY_TTL_MS = 15_000;
 const MARKET_QUOTES_POLL_MS = 60_000;
 const MARKET_INTRADAY_POLL_MS = 15_000;
+const FUND_ESTIMATES_TTL_MS = 10_000;
+const FUND_ESTIMATES_POLL_MS = 15_000;
 
 type ReloadOptions = { silent?: boolean };
 
@@ -138,6 +140,14 @@ function useCachedQuery<T>(name: string, load: () => Promise<T>, queryOptions: C
 export function useFundDashboard(api: TraderApi) {
   const load = useCallback(() => api.getFundDashboard(), [api]);
   return useCachedQuery<FundDashboard>("fund.dashboard", load);
+}
+
+export function useFundEstimates(api: TraderApi) {
+  const load = useCallback(() => api.getFundEstimates(), [api]);
+  return useCachedQuery<FundEstimatesPayload>("fund.estimates", load, {
+    ttlMs: FUND_ESTIMATES_TTL_MS,
+    pollMs: FUND_ESTIMATES_POLL_MS,
+  });
 }
 
 export function useFundAudit(api: TraderApi) {

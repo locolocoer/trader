@@ -1066,6 +1066,35 @@ async function fetchDashboardQuotes(): Promise<DashboardQuotesPayload> {
   return { fetchedAt: new Date().toISOString(), quotes };
 }
 
+/** 盘中收益预估只需要境内基准行情，避免等待美股日内接口。 */
+export async function getDomesticEstimateQuotes(): Promise<Partial<Record<"csi300" | "dividend" | "bond" | "gold", { changePercent: number; quoteTime: string }>>> {
+  const [csi300, dividend, allocation] = await Promise.allSettled([
+    fetchCsi300DashboardQuote(),
+    fetchDividendDashboardQuote(),
+    fetchAllocationAssets(),
+  ]);
+  const quotes: Partial<Record<"csi300" | "dividend" | "bond" | "gold", { changePercent: number; quoteTime: string }>> = {};
+  if (csi300.status === "fulfilled") {
+    quotes.csi300 = { changePercent: csi300.value.changePercent, quoteTime: csi300.value.quoteTime };
+  }
+  if (dividend.status === "fulfilled") {
+    quotes.dividend = { changePercent: dividend.value.changePercent, quoteTime: dividend.value.quoteTime };
+  }
+  if (allocation.status === "fulfilled") {
+    for (const asset of allocation.value) {
+      if (asset.key === "bond" || asset.key === "gold") {
+        quotes[asset.key] = { changePercent: asset.changePercent, quoteTime: asset.quoteTime };
+      }
+    }
+  }
+  return quotes;
+}
+
+/** 盘中收益预估直接取新浪美股日线，避免等待较慢的主行情源。 */
+export async function getEstimateUsHistory(asset: "nasdaq" | "sp500") {
+  return fetchIndexSina(asset);
+}
+
 export async function getDashboardQuotes() {
   const now = Date.now();
   const cached = dashboardQuotesMemory;

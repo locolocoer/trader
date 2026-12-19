@@ -9,6 +9,7 @@ import {
   fundTransactionDeleteInputSchema,
 } from "@trader/shared/contracts/fund";
 import { authedQuery, createRouter } from "./middleware";
+import { getFundEstimates } from "./fund-estimates";
 import {
   addManualFundTransaction,
   createFundOpeningPosition,
@@ -27,6 +28,7 @@ import {
 
 export const fundRouter = createRouter({
   dashboard: authedQuery.query(({ ctx }) => getFundDashboard(ctx.user.id)),
+  estimates: authedQuery.query(({ ctx }) => getFundEstimates(ctx.user.id)),
   audit: authedQuery.query(({ ctx }) => getFundAudit(ctx.user.id)),
   resolve: authedQuery
     .input(fundResolveInputSchema)

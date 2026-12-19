@@ -2,6 +2,7 @@ import type {
   FundAllocationKey,
   FundAuditReport,
   FundDashboard,
+  FundEstimatesPayload,
   FundInfo,
   FundManualTransactionInput,
   FundOpeningPositionInput,
@@ -29,6 +30,7 @@ export interface TraderApi {
   login(password: string): Promise<void>;
   logout(): Promise<void>;
   getFundDashboard(): Promise<FundDashboard>;
+  getFundEstimates(): Promise<FundEstimatesPayload>;
   getFundAudit(): Promise<FundAuditReport>;
   resolveFund(code: string): Promise<FundInfo>;
   refreshFunds(): Promise<FundDashboard>;

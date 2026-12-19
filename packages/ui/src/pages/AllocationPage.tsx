@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState, type JSX } from "react";
 import {
   FUND_ALLOCATION_META,
-  type FundAllocationKey, type FundPlanInput, type FundPlanView,
+  type FundAllocationKey, type FundEstimateItem, type FundPlanInput, type FundPlanView,
 } from "@trader/shared/contracts/fund";
 import { describePlanFrequency } from "@trader/shared/fund";
 import { useTraderApi } from "../context";
-import { useCashAccount, useFundDashboard } from "../hooks";
+import { useCashAccount, useFundDashboard, useFundEstimates } from "../hooks";
 import {
   formatDateTime, formatMoney, formatNumber, formatPercent, formatSignedMoney, formatWeight, todayShanghai, toneClass,
 } from "../format";
@@ -69,6 +69,7 @@ function PlusIcon(): JSX.Element {
 export function AllocationPage(): JSX.Element {
   const api = useTraderApi();
   const { data, setData, loading, error, reload } = useFundDashboard(api);
+  const { data: fundEstimates, reload: reloadEstimates } = useFundEstimates(api);
   const { account: cashAccount, setAccount: setCashAccount, reload: reloadCash, error: cashError } = useCashAccount(api);
   const [selectedCode, setSelectedCode] = useState(readSelectedFund);
   const [cashSelected, setCashSelected] = useState(false);
@@ -116,6 +117,7 @@ export function AllocationPage(): JSX.Element {
     try {
       setData(await api.refreshFunds());
       await reloadCash({ silent: true });
+      await reloadEstimates({ silent: true });
       setNotice({ tone: "success", text: "已刷新净值并执行到期计划" });
     } catch (cause) {
       setNotice({ tone: "error", text: cause instanceof Error ? cause.message : String(cause) });
@@ -297,31 +299,47 @@ export function AllocationPage(): JSX.Element {
   const latestPoints = data.funds
     .map((fund) => data.fundPerformance?.[fund.code]?.points.at(-1) ?? null)
     .filter((point): point is NonNullable<typeof point> => point !== null);
-  // 当日收益与组合曲线统一使用“账户日”：QDII 的净值日收益归到下一交易日。
+  // 正式日收益与组合曲线统一使用“账户日”：QDII 的净值日收益归到下一交易日。
   const latestPortfolioPoint = data.performance.points.at(-1) ?? null;
   const latestPortfolioDate = latestPortfolioPoint?.date ?? null;
   const latestPortfolioFundCount = latestPortfolioDate
     ? latestPoints.filter((point) => point.date === latestPortfolioDate).length
     : 0;
-  const totalDailyProfit = latestPortfolioDate === today ? latestPortfolioPoint?.dailyProfit ?? null : null;
+  const officialDailyProfit = latestPortfolioDate === today ? latestPortfolioPoint?.dailyProfit ?? null : null;
+  const officialTodayCount = latestPoints.filter((point) => point.date === today).length;
+  const latestPointByCode = new Map(data.funds.map((fund) => [fund.code, data.fundPerformance?.[fund.code]?.points.at(-1) ?? null]));
+  const estimateItems = (fundEstimates?.asOf === today ? Object.values(fundEstimates.items) : [])
+    .filter((item) => latestPointByCode.get(item.code)?.date !== today);
+  const estimateByCode: Record<string, FundEstimateItem> = Object.fromEntries(estimateItems.map((item) => [item.code, item]));
+  const estimatedCount = estimateItems.length;
+  const hasEstimate = estimatedCount > 0;
+  const estimatedTotalProfit = estimateItems.reduce((sum, item) => sum + item.estimatedProfit, 0);
+  const missingEstimateCount = Math.max(0, data.funds.length - officialTodayCount - estimatedCount);
+  const totalDailyProfit = hasEstimate ? (officialDailyProfit ?? 0) + estimatedTotalProfit : officialDailyProfit;
   const partialProfitNote = latestPortfolioDate === today
     && latestPoints.some((point) => point.date === today && point.dailyProfit === null)
     ? " · 部分基金暂无收益额"
     : "";
   const totalDailyProfitNote = latestPortfolioPoint === null
     ? "暂无可用收益记录"
-    : latestPortfolioDate === today
-      ? `账户日 ${today} · 已更新 ${latestPortfolioFundCount}/${data.funds.length} 只基金${partialProfitNote}`
-      : `今日暂无新净值 · 最近账户日 ${latestPortfolioDate}（${latestPortfolioFundCount}/${data.funds.length} 只基金）${latestPortfolioPoint.dailyProfit === null ? "" : `：${formatSignedMoney(latestPortfolioPoint.dailyProfit)}`}`;
+    : hasEstimate
+      ? `账户日 ${today} · 已更新 ${officialTodayCount} 只 · 预估 ${estimatedCount} 只${missingEstimateCount > 0 ? ` · 暂无 ${missingEstimateCount} 只` : ""}${partialProfitNote}`
+      : latestPortfolioDate === today
+        ? `账户日 ${today} · 已更新 ${latestPortfolioFundCount}/${data.funds.length} 只基金${partialProfitNote}`
+        : `今日暂无新净值 · 最近账户日 ${latestPortfolioDate}（${latestPortfolioFundCount}/${data.funds.length} 只基金）${latestPortfolioPoint.dailyProfit === null ? "" : `：${formatSignedMoney(latestPortfolioPoint.dailyProfit)}`}`;
   const selectedDailyIsToday = selectedLatestPoint?.date === today;
+  const selectedEstimate = selectedDailyIsToday ? null : estimateByCode[selectedPosition?.code ?? ""] ?? null;
   const selectedDailyProfit = selectedDailyIsToday ? selectedLatestPoint?.dailyProfit ?? null : null;
-  const selectedDailyNote = !selectedLatestPoint
-    ? "暂无账户日收益"
-    : selectedDailyIsToday
-      ? selectedLatestPoint.dailyProfit === null
-        ? `账户日 ${selectedLatestPoint.date} · 暂无收益额`
-        : `账户日 ${selectedLatestPoint.date}`
-      : `今日暂无新净值 · 最近账户日 ${selectedLatestPoint.date}${selectedLatestPoint.dailyProfit === null ? "" : `：${formatSignedMoney(selectedLatestPoint.dailyProfit)}`}`;
+  const selectedDisplayProfit = selectedEstimate ? selectedEstimate.estimatedProfit : selectedDailyProfit;
+  const selectedDailyNote = selectedEstimate
+    ? `${selectedEstimate.confidence === "index" ? "指数预估" : "参考预估"} · ${selectedEstimate.benchmarkLabel} · ${selectedEstimate.quoteTime}`
+    : !selectedLatestPoint
+      ? "暂无账户日收益"
+      : selectedDailyIsToday
+        ? selectedLatestPoint.dailyProfit === null
+          ? `账户日 ${selectedLatestPoint.date} · 暂无收益额`
+          : `账户日 ${selectedLatestPoint.date}`
+        : `今日暂无新净值 · 最近账户日 ${selectedLatestPoint.date}${selectedLatestPoint.dailyProfit === null ? "" : `：${formatSignedMoney(selectedLatestPoint.dailyProfit)}`}`;
 
   return (
     <div className="page">
@@ -346,7 +364,7 @@ export function AllocationPage(): JSX.Element {
           </small>
         </div>
         <div className="metric-card">
-          <span>当日总收益</span>
+          <span>当日总收益{hasEstimate ? <em className="estimate-tag">预估</em> : null}</span>
           <strong className={totalDailyProfit === null ? "" : toneClass(totalDailyProfit)}>{totalDailyProfit === null ? "—" : formatSignedMoney(totalDailyProfit)}</strong>
           <small>{totalDailyProfitNote}</small>
         </div>
@@ -374,7 +392,9 @@ export function AllocationPage(): JSX.Element {
         <PerformancePanel
           performance={data.performance}
           title="总收益曲线"
-          subtitle={`全部基金合并 · 截至账户日 ${latestPortfolioDate ?? data.asOf}`}
+          subtitle={hasEstimate
+            ? `全部基金合并 · 正式曲线截至账户日 ${latestPortfolioDate ?? data.asOf}（未含预估）`
+            : `全部基金合并 · 截至账户日 ${latestPortfolioDate ?? data.asOf}`}
           showStats={false}
         />
       </div>
@@ -469,7 +489,8 @@ export function AllocationPage(): JSX.Element {
                         )
                       ) : category.funds.map((fund) => {
                         const latest = data.fundPerformance?.[fund.code]?.points.at(-1) ?? null;
-                        const rowDailyProfit = latest?.date === today ? latest.dailyProfit ?? null : null;
+                        const rowEstimate = latest && latest.date !== today ? estimateByCode[fund.code] ?? null : null;
+                        const rowDailyProfit = latest?.date === today ? latest.dailyProfit ?? null : rowEstimate?.estimatedProfit ?? null;
                         return (
                         <button
                           key={fund.code}
@@ -486,9 +507,11 @@ export function AllocationPage(): JSX.Element {
                             <strong>{formatMoney(fund.marketValue)}</strong>
                             <small className={toneClass(fund.totalPnl)}>{formatSignedMoney(fund.totalPnl)}</small>
                             <small className={`tree-fund-today ${rowDailyProfit == null ? "" : toneClass(rowDailyProfit)}`}>
-                              {!latest
-                                ? "暂无收益"
-                                : `今日 ${rowDailyProfit == null ? "—" : formatSignedMoney(rowDailyProfit)}`}
+                              {rowEstimate
+                                ? `预估 ${formatSignedMoney(rowDailyProfit ?? 0)}`
+                                : !latest
+                                  ? "暂无收益"
+                                  : `今日 ${rowDailyProfit == null ? "—" : formatSignedMoney(rowDailyProfit)}`}
                             </small>
                           </span>
                         </button>
@@ -545,9 +568,9 @@ export function AllocationPage(): JSX.Element {
               <div className="stat-grid">
                 <div className="stat-card"><span>当前市值</span><strong>{formatMoney(selectedPosition.marketValue)}</strong><small>持有份额 {formatNumber(selectedPosition.shares, 2)}</small></div>
                 <div className="stat-card">
-                  <span>今日收益</span>
-                  <strong className={selectedDailyProfit === null ? "" : toneClass(selectedDailyProfit)}>
-                    {selectedDailyProfit === null ? "—" : formatSignedMoney(selectedDailyProfit)}
+                  <span>今日收益{selectedEstimate ? <em className="estimate-tag">预估</em> : null}</span>
+                  <strong className={selectedDisplayProfit === null ? "" : toneClass(selectedDisplayProfit)}>
+                    {selectedDisplayProfit === null ? "—" : formatSignedMoney(selectedDisplayProfit)}
                   </strong>
                   <small>{selectedDailyNote}</small>
                 </div>

@@ -112,6 +112,7 @@ export function clearQueryCacheForScope(scope: string): void {
 const READ_ONLY_METHODS = new Set([
   "session",
   "getFundDashboard",
+  "getFundEstimates",
   "getFundAudit",
   "getCashAccount",
   "getMarketQuotes",

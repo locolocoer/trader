@@ -231,6 +231,30 @@ export type FundPerformanceSeries = {
   summary: FundPerformanceSummary;
 };
 
+export type FundEstimateConfidence = "index" | "reference";
+
+export type FundEstimateBenchmark = "nasdaq" | "sp500" | "csi300" | "chip" | "dividend" | "bond" | "gold";
+
+export type FundEstimateItem = {
+  code: string;
+  accountDate: string;
+  estimatedProfit: number;
+  /** 基准行情的当日涨跌幅（0.01 = 1%），用于展示与核对 */
+  estimatedReturn: number;
+  benchmark: FundEstimateBenchmark;
+  benchmarkLabel: string;
+  confidence: FundEstimateConfidence;
+  quoteTime: string;
+};
+
+export type FundEstimatesPayload = {
+  asOf: string;
+  generatedAt: string;
+  items: Record<string, FundEstimateItem>;
+  estimatedCount: number;
+  totalEstimatedProfit: number;
+};
+
 export type FundCategorySummary = {
   key: FundAllocationKey;
   label: string;

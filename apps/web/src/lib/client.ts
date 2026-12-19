@@ -1,6 +1,6 @@
 import type { TraderApi, SessionUser } from "@trader/shared/api";
 import type {
-  FundAllocationKey, FundAuditReport, FundInfo, FundManualTransactionInput, FundOpeningPositionInput, FundOpeningPositionsInput, FundPlanInput, FundPlanView, FundTransaction,
+  FundAllocationKey, FundAuditReport, FundEstimatesPayload, FundInfo, FundManualTransactionInput, FundOpeningPositionInput, FundOpeningPositionsInput, FundPlanInput, FundPlanView, FundTransaction,
 } from "@trader/shared/contracts/fund";
 import type {
   IntradayPayload, MarketHistory, MarketHistoryAsset, MarketIntradayAsset, MarketQuotes,
@@ -65,6 +65,7 @@ export const webApi: TraderApi = {
     await trpcMutate("auth.logout", null);
   },
   getFundDashboard: () => trpcQuery("fund.dashboard"),
+  getFundEstimates: () => trpcQuery<FundEstimatesPayload>("fund.estimates"),
   getFundAudit: () => trpcQuery<FundAuditReport>("fund.audit"),
   async resolveFund(code: string): Promise<FundInfo> {
     return trpcMutate<FundInfo>("fund.resolve", { code });
