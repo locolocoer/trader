@@ -24,7 +24,7 @@ export function useCacheScope(): string {
   return useContext(CacheScopeContext);
 }
 
-export type AppPage = "allocation" | "backtest" | "market" | "audit" | "settings";
+export type AppPage = "allocation" | "monthly" | "backtest" | "market" | "audit" | "settings";
 
 const NavigationContext = createContext<(page: AppPage) => void>(() => undefined);
 

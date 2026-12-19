@@ -1,13 +1,13 @@
 import { useEffect, useState, type JSX } from "react";
 import type { SessionUser } from "@trader/shared/api";
 import {
-  AllocationPage, AppShell, AuditPage, BacktestPage, LoginScreen, MarketPage, SettingsPage,
+  AllocationPage, AppShell, AuditPage, BacktestPage, LoginScreen, MarketPage, MonthlyReviewPage, SettingsPage,
   TraderApiProvider, type AppPage,
 } from "@trader/ui";
 import { webApi } from "./lib/client";
 
 const APP_VERSION = __APP_VERSION__;
-const PAGES: AppPage[] = ["allocation", "backtest", "market", "audit", "settings"];
+const PAGES: AppPage[] = ["allocation", "monthly", "backtest", "market", "audit", "settings"];
 const ENTRY_ASSET_PATTERN = /assets\/index-[A-Za-z0-9_-]+\.js/;
 
 function currentEntryAsset(): string {
@@ -129,6 +129,7 @@ export default function App(): JSX.Element {
       <TraderApiProvider api={webApi} cacheScope={`user:${user.id}`}>
         <AppShell activePage={page} onNavigate={navigate} user={user} version={APP_VERSION} brand={<WebBrand />}>
           {page === "allocation" && <AllocationPage />}
+          {page === "monthly" && <MonthlyReviewPage />}
           {page === "backtest" && <BacktestPage />}
           {page === "market" && <MarketPage />}
           {page === "audit" && <AuditPage />}

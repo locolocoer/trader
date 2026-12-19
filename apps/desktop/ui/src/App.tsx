@@ -1,14 +1,14 @@
 import { useEffect, useState, type JSX } from "react";
 import type { SessionUser } from "@trader/shared/api";
 import {
-  AllocationPage, AppShell, AuditPage, BacktestPage, LoginScreen, MarketPage, SettingsPage,
+  AllocationPage, AppShell, AuditPage, BacktestPage, LoginScreen, MarketPage, MonthlyReviewPage, SettingsPage,
   TraderApiProvider, type AppPage,
 } from "./index";
 import { DesktopUpdatePanel } from "./components/DesktopUpdatePanel";
 import { tauriApi } from "./lib/tauri-client";
 
 const APP_VERSION = __APP_VERSION__;
-const PAGES: AppPage[] = ["allocation", "backtest", "market", "audit", "settings"];
+const PAGES: AppPage[] = ["allocation", "monthly", "backtest", "market", "audit", "settings"];
 const api = tauriApi;
 
 function readSavedPage(): AppPage {
@@ -78,6 +78,7 @@ export default function App(): JSX.Element {
       <TraderApiProvider api={api} cacheScope={`user:${user.id}`}>
         <AppShell activePage={page} onNavigate={navigate} user={user} version={APP_VERSION} brand={<DesktopBrand />}>
           {page === "allocation" && <AllocationPage />}
+          {page === "monthly" && <MonthlyReviewPage />}
           {page === "backtest" && <BacktestPage />}
           {page === "market" && <MarketPage />}
           {page === "audit" && <AuditPage />}

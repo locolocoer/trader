@@ -17,6 +17,11 @@ const NAV: { key: AppPage; label: string; icon: JSX.Element }[] = [
     icon: <Icon><path d="M12 3a9 9 0 1 0 9 9h-9z" /><path d="M12 3v9h9a9 9 0 0 0-9-9z" /></Icon>,
   },
   {
+    key: "monthly",
+    label: "月度收益",
+    icon: <Icon><rect x="3.5" y="5" width="17" height="15" rx="2" /><path d="M8 3v4M16 3v4M3.5 10h17" /><path d="M8 14h3M13 14h3M8 17h3" /></Icon>,
+  },
+  {
     key: "backtest",
     label: "定投回测",
     icon: <Icon><path d="M4 5v14h16" /><path d="M7 15l3.5-4 3 2.5L19 7" /><path d="M15 7h4v4" /></Icon>,

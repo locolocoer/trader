@@ -26,10 +26,11 @@ function cellToneClass(hasData: boolean, profit: number | null): string {
   return "is-flat";
 }
 
-export function MonthlyReviewPanel({ performance, fundPerformance, funds }: {
+export function MonthlyReviewPanel({ performance, fundPerformance, funds, showIntro = true }: {
   performance: FundPerformanceSeries;
   fundPerformance: Record<string, FundPerformanceSeries>;
   funds: readonly { code: string; name: string }[];
+  showIntro?: boolean;
 }): JSX.Element {
   const [selectedMonth, setSelectedMonth] = useState("");
   const months = useMemo(() => summarizeProfitMonths(performance.points), [performance.points]);
@@ -64,11 +65,13 @@ export function MonthlyReviewPanel({ performance, fundPerformance, funds }: {
   const coverageEnd = performance.points.at(-1)?.date;
 
   const header = (
-    <div className="panel-head monthly-review-head">
-      <div>
-        <h3 id="monthly-review-title">月度收益与收益日历</h3>
-        <span className="muted">按账户日汇总正式净值，不含盘中预估</span>
-      </div>
+    <div className={`panel-head monthly-review-head ${showIntro ? "" : "is-toolbar"}`}>
+      {showIntro ? (
+        <div>
+          <h3 id="monthly-review-title">月度收益与收益日历</h3>
+          <span className="muted">按账户日汇总正式净值，不含盘中预估</span>
+        </div>
+      ) : <span className="muted">按账户日汇总正式净值，不含盘中预估</span>}
       {months.length > 0 && (
         <div className="month-nav" role="group" aria-label="切换查看月份">
           <button
@@ -101,7 +104,7 @@ export function MonthlyReviewPanel({ performance, fundPerformance, funds }: {
 
   if (months.length === 0) {
     return (
-      <section className="panel monthly-review" aria-labelledby="monthly-review-title">
+      <section className="panel monthly-review" aria-labelledby={showIntro ? "monthly-review-title" : undefined} aria-label={showIntro ? undefined : "月度收益与收益日历"}>
         {header}
         <div className="inline-empty">
           <strong>还没有可复盘的月度收益</strong>
@@ -112,7 +115,7 @@ export function MonthlyReviewPanel({ performance, fundPerformance, funds }: {
   }
 
   return (
-    <section className="panel monthly-review" aria-labelledby="monthly-review-title">
+    <section className="panel monthly-review" aria-labelledby={showIntro ? "monthly-review-title" : undefined} aria-label={showIntro ? undefined : "月度收益与收益日历"}>
       {header}
 
       <div className="monthly-summary">

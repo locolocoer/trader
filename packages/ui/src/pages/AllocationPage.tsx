@@ -13,7 +13,6 @@ import { PageHeader } from "../shell";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { CashAccountPanel } from "../components/CashAccountPanel";
 import { FundFlowDrawer } from "../components/FundFlowDrawer";
-import { MonthlyReviewPanel } from "../components/MonthlyReviewPanel";
 import { PerformancePanel } from "../components/PerformancePanel";
 
 type DrawerState =
@@ -408,12 +407,6 @@ export function AllocationPage(): JSX.Element {
           showStats={false}
         />
       </div>
-
-      <MonthlyReviewPanel
-        performance={data.performance}
-        fundPerformance={data.fundPerformance}
-        funds={data.funds}
-      />
 
       <div className="plan-brief">
         <span className="plan-brief-label">定投</span>
